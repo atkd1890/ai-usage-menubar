@@ -19,7 +19,7 @@ Behavior and provider contracts for the personal fork. Read the relevant section
 - Severity colors are shared by panel and menu bar: normal < 60% used, orange 60–85%, red ≥ 85% (`UsageSeverity`).
 - Left/Used mode never inverts share charts.
 - Sessions shorter than 24 hours with a known `startsAt` and `resetsAt` (after ≥ 10% elapsed, `0 < usedPercent < 100`, `measuredAt < resetsAt`, and `now < resetsAt`) show an `"Out <countdown>"` pace estimate and hourglass icon on the tile and an hourglass on the menu bar when linear pace predicts exhaustion before reset; stale (`⚠︎`) takes precedence over the hourglass on the menu bar.
-- When Sparkle detects an upstream version strictly newer than `UpdateController.syncedUpstreamVersion` (currently `0.5.0`), the panel footer displays passive informational text (`Upstream <version>`) with no interactive Update button or in-app update action; already-synced or older upstream versions are suppressed.
+- Upstream Sparkle OTA updates and `Info.plist` Sparkle keys are disabled, while a passive read-only check of upstream `appcast.xml` displays informational text (`Upstream <version>`) in the panel footer whenever an upstream version strictly newer than `UpdateController.syncedUpstreamVersion` (currently `0.5.0`) is published, with no interactive Update button or in-app update action; already-synced or older upstream versions are suppressed.
 - Use semantic system colors and solid backgrounds; preserve accessibility labels.
 
 ### Native window and settings behavior

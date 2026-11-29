@@ -7,7 +7,7 @@ final class AppServices {
     let launchAtLogin: LaunchAtLoginController
     let updateController: UpdateController
 
-    init(startingUpdater: Bool = true, defaults: UserDefaults = .standard) {
+    init(startingUpdater: Bool = false, defaults: UserDefaults = .standard) {
         let preferences = AppPreferences(defaults: defaults)
         self.preferences = preferences
         store = UsageStore(

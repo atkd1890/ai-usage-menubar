@@ -213,7 +213,7 @@ AI_USAGE_SKIP_OPEN=1 ./scripts/install.sh
 
 Local builds install to `/Applications/AI Usage.app` (fallback `~/Applications` only if `/Applications` is not writable) without duplicate copies in `~/Applications`. Build artifacts stay in `DerivedData-Install/Build/Products/Release/`. After restarting, verify that the running executable is under `/Applications/AI Usage.app`.
 
-To update a local checkout, first inspect `git status` and preserve any uncommitted work, update `develop` with your intended Git workflow, quit the old app and rerun the install script. The bundle retains upstream Sparkle feed configuration with automatic installation disabled; upstream update information is not a distribution channel for this fork. Do not use release packaging/appcast scripts unless intentionally maintaining a separate signed release workflow.
+To update a local checkout, first inspect `git status` and preserve any uncommitted work, update `develop` with your intended Git workflow, quit the old app and rerun the install script. Upstream Sparkle OTA updates and `Info.plist` feed configuration are disabled in this fork until replaced by a custom update mechanism; only a passive read-only `Upstream <version>` footer notice remains for tracking newer upstream releases. Do not use release packaging/appcast scripts unless intentionally maintaining a separate signed release workflow.
 
 ## Documentation and contributions
 

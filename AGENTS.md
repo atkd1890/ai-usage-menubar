@@ -79,8 +79,7 @@ xcodebuild test -project AIUsage.xcodeproj -scheme AIUsage \
 
 - Install and launch local builds only from `/Applications/AI Usage.app` (fallback `~/Applications` only when `/Applications` is not writable), and do not leave duplicate copies in `~/Applications/AI Usage.app`. Register the installed bundle with `lsregister -f` and unregister temporary build outputs (`DerivedData-*`) so menu bar managers (e.g. Hidden Bar) recognize it as the active system app. Verify the running executable path after restart.
 - Never commit `DerivedData-*`, `dist/`, credentials or local usage databases.
-- Preserve upstream release/OTA configuration (`appcast.xml`, Sparkle keys and packaging scripts); do not publish fork releases unless explicitly requested.
-- When porting or cherry-picking from a newer upstream release, bump `UpdateController.syncedUpstreamVersion` (in `AIUsage/Services/UpdateController.swift`) along with `UpdateConfigurationTests` and `SPECS.md` so the passive `Upstream <version>` footer notice hides until a strictly higher upstream release ships.
+- Upstream Sparkle OTA updates and `Info.plist` feed/key configuration are disabled (`UpdateController.checkForUpdates()` is a no-op placeholder until replaced by a custom updater); when porting or cherry-picking from a newer upstream release, bump `UpdateController.syncedUpstreamVersion` (in `AIUsage/Services/UpdateController.swift`) along with `UpdateConfigurationTests` and `SPECS.md` so the passive `Upstream <version>` footer notice hides until a strictly higher upstream release ships; do not publish fork releases unless explicitly requested.
 
 ## Documentation
 
