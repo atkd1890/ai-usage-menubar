@@ -4,7 +4,7 @@ import SwiftUI
 
 @MainActor
 final class MenuBarControllerTests: XCTestCase {
-    private static let testStatusItemAutosaveName: NSStatusItem.AutosaveName = "com.burakgon.aiusage.test-host.statusItem"
+    private static let testStatusItemAutosaveName: NSStatusItem.AutosaveName = "com.atkd1890.aiusage.test-host.statusItem"
 
     func testNativeDisclosureKeepsSummaryAnchoredThroughoutAnimation() async throws {
         let window = NSWindow(contentRect: NSRect(x: -10000, y: 0, width: 440, height: 600),
@@ -383,7 +383,7 @@ final class MenuBarControllerTests: XCTestCase {
         defer { controller.stop() }
 
         let statusItem = try XCTUnwrap(controller.currentStatusItem)
-        XCTAssertEqual(MenuBarController.statusItemAutosaveName, "com.burakgon.aiusage.statusItem")
+        XCTAssertEqual(MenuBarController.statusItemAutosaveName, "com.atkd1890.aiusage.statusItem")
         XCTAssertEqual(statusItem.autosaveName, Self.testStatusItemAutosaveName)
 
         controller.stop(removeStatusItem: false)

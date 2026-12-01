@@ -21,7 +21,7 @@ Forked from [burakgon/ai-usage-menubar](https://github.com/burakgon/ai-usage-men
 ## Requirements
 
 - macOS 26 or later and full Xcode 27 or later, including its macOS SDK. Command Line Tools alone do not provide the complete app build environment.
-- Git and network access for the initial checkout, Swift Package Manager resolution and provider requests. Xcode resolves Sparkle, the project's pinned package dependency.
+- Git and network access for the initial checkout and provider requests.
 - An existing login for each provider you want to track. Browser adapters currently read only the Edge/Chrome **Default** profile, not arbitrary profiles.
 
 Check the selected toolchain before building:
@@ -104,7 +104,7 @@ Local state is stored in these locations:
 
 | Location | Contents |
 | --- | --- |
-| UserDefaults domain `com.burakgon.aiusage` | Preferences, provider/login selections, browser access bookmarks and identity cache |
+| UserDefaults domain `com.atkd1890.aiusage` | Preferences, provider/login selections, browser access bookmarks and identity cache |
 | `~/Library/Application Support/AI Usage/quota-history.json` | Hourly observed quotas |
 | `~/Library/Application Support/AI Usage/quota-limit-hits.json` | Observed exhaustion events |
 | `~/Library/Application Support/AI Usage/token-history.json` and `token-file-cache.json` | Imported token metadata and parsing cache |
@@ -157,7 +157,7 @@ xcodebuild test -project AIUsage.xcodeproj -scheme AIUsage \
 
 Xcode prints the `.xcresult` path under `DerivedData-Test/Logs/Test/`; open it in Xcode for assertion failures, attachments and logs. The README showcase renderer is intentionally skipped unless its explicit environment is configured. Simulator warnings are separate from the macOS test result: inspect the final result and actual build/assertion error rather than treating every warning as a failed test.
 
-Tests use fake credentials and isolated preferences; the app test host uses `com.burakgon.aiusage.test-host`. New tests must use temporary storage and must not mutate the installed app's preferences, sessions or history. Run the full suite before a Swift-changing commit, and verify the specific live/UI behavior separately when the change depends on it.
+Tests use fake credentials and isolated preferences; the app test host uses `com.atkd1890.aiusage.test-host`. New tests must use temporary storage and must not mutate the installed app's preferences, sessions or history. Run the full suite before a Swift-changing commit, and verify the specific live/UI behavior separately when the change depends on it.
 
 ## Debugging and troubleshooting
 
@@ -176,13 +176,13 @@ Start by identifying the failing layer: selected credential source → request/H
 | API warning/new bucket | Check the schema diff and mapper. Acknowledge only after review; unsupported data needs code support, not just Update. |
 | Dashboard missing history/value | Check local log availability, 13-month retention, five-minute import cooldown and unpriced model coverage. Use Dashboard Refresh to force a scan. |
 | High idle CPU or layout jitter | Reproduce open/closed and expand/resize behavior. Inspect Activity Monitor/Xcode Instruments; check UI timers, sizing feedback loops and unnecessary image/aggregate updates. |
-| Build cannot find SDK or resolve Sparkle | Check selected full Xcode, first-run setup, network and SwiftPM cache permissions. Resolve the actual error before cleaning caches. |
+| Build cannot find SDK | Check selected full Xcode and first-run setup. Resolve the actual error before cleaning caches. |
 | Signing/build-install failure | Inspect Xcode Signing & Capabilities and the first build error. The local install script uses `ENABLE_HARDENED_RUNTIME=NO`; signed distribution is a separate workflow. |
 
 Panel lifecycle events use macOS Unified Logging:
 
 ```bash
-log stream --style compact --predicate 'subsystem == "com.burakgon.aiusage" AND category == "panel"'
+log stream --style compact --predicate 'subsystem == "com.atkd1890.aiusage" AND category == "panel"'
 ```
 
 To save build/test output, redirect `xcodebuild` output to a local file and inspect the final status plus the first compiler/assertion error. If using `tee`, enable your shell's `pipefail` so a logging pipeline does not hide a failed build. Console.app, the Xcode debugger, `.xcresult` attachments and Instruments are complementary; provider request payloads are not intended as public diagnostic logs.
@@ -213,7 +213,7 @@ AI_USAGE_SKIP_OPEN=1 ./scripts/install.sh
 
 Local builds install to `/Applications/AI Usage.app` (fallback `~/Applications` only if `/Applications` is not writable) without duplicate copies in `~/Applications`. Build artifacts stay in `DerivedData-Install/Build/Products/Release/`. After restarting, verify that the running executable is under `/Applications/AI Usage.app`.
 
-To update a local checkout, first inspect `git status` and preserve any uncommitted work, update `develop` with your intended Git workflow, quit the old app and rerun the install script. Upstream Sparkle OTA updates and `Info.plist` feed configuration are disabled in this fork until replaced by a custom update mechanism; only a passive read-only `Upstream <version>` footer notice remains for tracking newer upstream releases. Do not use release packaging/appcast scripts unless intentionally maintaining a separate signed release workflow.
+To update a local checkout, first inspect `git status` and preserve any uncommitted work, update `develop` with your intended Git workflow, quit the old app and rerun the install script. Upstream Sparkle OTA updates and `Info.plist` feed configuration are disabled in this fork until replaced by a custom update mechanism; only a passive read-only `Upstream <version>` footer notice remains for tracking newer upstream releases.
 
 ## Documentation and contributions
 

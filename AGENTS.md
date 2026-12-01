@@ -33,7 +33,7 @@ Read this file on every coding task. Keep universal working rules here; product 
 | `AIUsage/Infrastructure/` | `SecurityKeychainAccessor`, `WebSessionStore`, `ReadOnlySessionSQLiteReader`, `ScopedLocalStorageReader`, `ChromiumSafeStorageCodec`, `BrowserDatabaseAccess`, `GeminiReadOnlyHTTPClient`, `AccountIdentity` |
 | `AIUsage/Store/` | `UsageStore`, `AppPreferences`, `UsageHistory`, `TokenAnalytics`, `DashboardProjection`, `DashboardPlanPrice`, `UsageAlerts` |
 | `AIUsage/Views/` | `ProviderSectionView`, `SettingsView`, `DashboardView`, `UsageDashboardView`, `MenuBarLabelView`, `ProviderIcon`, `UsagePalette` |
-| `AIUsageTests/` | Isolated XCTest suite using fake fixtures and `com.burakgon.aiusage.test-host` |
+| `AIUsageTests/` | Isolated XCTest suite using fake fixtures and `com.atkd1890.aiusage.test-host` |
 | `scripts/install.sh` | Local Release build, `/Applications` install and launch |
 
 ## Privacy and credential safety

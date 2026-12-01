@@ -33,7 +33,7 @@ xcodebuild \
     build
 
 if [[ "${AI_USAGE_SKIP_OPEN:-0}" != "1" ]]; then
-    osascript -e 'if application id "com.burakgon.aiusage" is running then tell application id "com.burakgon.aiusage" to quit' >/dev/null 2>&1 || true
+    osascript -e 'if application id "com.atkd1890.aiusage" is running then tell application id "com.atkd1890.aiusage" to quit' >/dev/null 2>&1 || true
     for _ in {1..30}; do
         pgrep -x "AI Usage" >/dev/null 2>&1 || break
         sleep 0.1

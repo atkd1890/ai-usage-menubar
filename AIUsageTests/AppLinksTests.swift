@@ -7,7 +7,7 @@ final class AppLinksTests: XCTestCase {
         XCTAssertEqual(AppLinks.repository.host, "github.com")
         XCTAssertEqual(
             AppLinks.repository.path,
-            "/burakgon/ai-usage-menubar"
+            "/atkd1890/ai-usage-menubar"
         )
     }
 }

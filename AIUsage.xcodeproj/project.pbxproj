@@ -7,7 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		AA0000000000000000000020 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000021 /* Sparkle */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -56,7 +55,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				AA0000000000000000000020 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -108,7 +106,6 @@
 			);
 			name = AIUsage;
 			packageProductDependencies = (
-				AA0000000000000000000021 /* Sparkle */,
 			);
 			productName = "AI Usage";
 			productReference = AA0000000000000000000004 /* AI Usage.app */;
@@ -167,9 +164,6 @@
 			minimizedProjectReferenceProxies = 1;
 			preferredProjectObjectVersion = 77;
 			productRefGroup = AA0000000000000000000003 /* Products */;
-			packageReferences = (
-				AA0000000000000000000022 /* XCRemoteSwiftPackageReference "Sparkle" */,
-			);
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
@@ -338,7 +332,7 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 0.4.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.burakgon.aiusage;
+				PRODUCT_BUNDLE_IDENTIFIER = com.atkd1890.aiusage;
 				PRODUCT_MODULE_NAME = AIUsage;
 				PRODUCT_NAME = "AI Usage";
 				REGISTER_APP_GROUPS = NO;
@@ -364,7 +358,7 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 0.4.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.burakgon.aiusage;
+				PRODUCT_BUNDLE_IDENTIFIER = com.atkd1890.aiusage;
 				PRODUCT_MODULE_NAME = AIUsage;
 				PRODUCT_NAME = "AI Usage";
 				REGISTER_APP_GROUPS = NO;
@@ -381,7 +375,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.burakgon.aiusage.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.atkd1890.aiusage.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 6.0;
@@ -396,7 +390,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.burakgon.aiusage.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.atkd1890.aiusage.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 6.0;
@@ -435,25 +429,6 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
-
-/* Begin XCRemoteSwiftPackageReference section */
-		AA0000000000000000000022 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/sparkle-project/Sparkle";
-			requirement = {
-				kind = exactVersion;
-				version = 2.9.4;
-			};
-		};
-/* End XCRemoteSwiftPackageReference section */
-
-/* Begin XCSwiftPackageProductDependency section */
-		AA0000000000000000000021 /* Sparkle */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = AA0000000000000000000022 /* XCRemoteSwiftPackageReference "Sparkle" */;
-			productName = Sparkle;
-		};
-/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = AA0000000000000000000001 /* Project object */;
 }

@@ -296,7 +296,7 @@ Coverage above describes implemented data families and sources, not exhaustive l
 
 ### Local storage
 
-`UserDefaults` (bundle `com.burakgon.aiusage`; tests use the `com.burakgon.aiusage.test-host` suite and must never touch the real one) holds preferences, login methods (`<provider>LoginMethod.v1`), seeding flags (`<provider>ProviderAdded.v1`), email cache (`accountIdentity.v1.*`), Muse action ID, browser bookmarks.
+`UserDefaults` (bundle `com.atkd1890.aiusage`; tests use the `com.atkd1890.aiusage.test-host` suite and must never touch the real one) holds preferences, login methods (`<provider>LoginMethod.v1`), seeding flags (`<provider>ProviderAdded.v1`), email cache (`accountIdentity.v1.*`), Muse action ID, browser bookmarks.
 
 `~/Library/Application Support/AI Usage/`:
 

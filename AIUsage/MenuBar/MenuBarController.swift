@@ -324,7 +324,7 @@ final class UsagePanelPresentation {
 
 @MainActor
 final class MenuBarController: NSObject, NSWindowDelegate {
-    static let statusItemAutosaveName: NSStatusItem.AutosaveName = "com.burakgon.aiusage.statusItem"
+    static let statusItemAutosaveName: NSStatusItem.AutosaveName = "com.atkd1890.aiusage.statusItem"
 
     private let store: UsageStore
     private let preferences: AppPreferences
@@ -345,7 +345,7 @@ final class MenuBarController: NSObject, NSWindowDelegate {
     private var panelAnchor: NSRect?
     private var panelScreen: NSScreen?
     private var previousForegroundPID: pid_t?
-    private let panelLog = Logger(subsystem: "com.burakgon.aiusage", category: "panel")
+    private let panelLog = Logger(subsystem: "com.atkd1890.aiusage", category: "panel")
     var currentStatusButton: NSStatusBarButton? { statusItem?.button }
     var currentStatusItem: NSStatusItem? { statusItem }
     private var settingsMeasuredHeight: CGFloat = 0

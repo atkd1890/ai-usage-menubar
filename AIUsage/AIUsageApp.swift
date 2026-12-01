@@ -107,7 +107,7 @@ final class AIUsageAppDelegate: NSObject, NSApplicationDelegate {
     /// The test host shares the app's bundle identifier, so it must never
     /// migrate or rewrite the settings of the installed app.
     private static func testHostDefaults() -> UserDefaults {
-        let suiteName = "com.burakgon.aiusage.test-host"
+        let suiteName = "com.atkd1890.aiusage.test-host"
         // A suite name distinct from the bundle identifier always succeeds.
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
