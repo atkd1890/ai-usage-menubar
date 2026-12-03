@@ -2,13 +2,15 @@
 
 Read this file on every coding task. Keep universal working rules here; product behavior, provider contracts and implementation gaps belong in [SPECS.md](SPECS.md). Read only the relevant specs before editing.
 
-## Project and scope
+## Project and workflow
 
 - Native macOS 26+ menu bar app, Swift 6 / Xcode 27+, reusing existing logins.
 - Independent project, originally forked from `burakgon/ai-usage-menubar` at v0.4.0. Work on `develop` (the only branch). The `upstream` remote is reference-only.
 - Preserve existing user changes, staged changes and persisted user data. Never discard, overwrite, commit or push them without explicit instruction.
 - Never automatically commit/push. When requested, use one logical change per commit, an imperative summary and a body describing user-visible behavior.
 - Stay within the requested scope; document discovered gaps rather than fixing unrelated runtime behavior as part of a documentation change.
+- For major changes or milestones, use a temporary `PLAN.md` at the repo root (do not add it to `.gitignore`, so `git status` reminds you to remove it before committing): draft `PLAN.md` (scope and non-goals, design/contract, acceptance criteria and verification commands, review points) -> user approval -> implement and run tests -> independent Codex review against `AGENTS.md`, relevant `SPECS.md` sections, `PLAN.md` and the diff -> fix findings and verify -> delete `PLAN.md` and update `SPECS.md`, `AGENTS.md` and `README.md` before committing when requested.
+- Independent review means verifying code and runtime behavior directly rather than repeating a changelog; report concrete bugs, impact and locations without expanding into unrelated refactors.
 
 ## Read the relevant specs
 
@@ -58,28 +60,11 @@ Read this file on every coding task. Keep universal working rules here; product 
 - Update the relevant SPECS.md contract with intentional behavior changes; do not treat a documented legacy gap as the desired behavior. Keep schema baselines/tests aligned with supported parser changes.
 - Investigate all relevant login methods; expose implemented methods supported by established contracts and distinguish live from fixture-only validation.
 
-## Performance and verification
+## Performance and lifecycle
 
 - Poll only through `UsageStore` at the user interval. Opening/expanding views must not add provider fetches; hidden UI must not tick countdowns or relayout.
 - Keep idle CPU near zero. Avoid SwiftUI `ViewThatFits` or sizing feedback loops, repeated identity lookups, unchanged status-image assignments or `button.image = nil` flicker before image updates, and synchronous heavy UI work. Cache log imports/aggregates and reject obsolete async results.
 - Keep a stable `NSStatusItem.autosaveName` (`MenuBarController.statusItemAutosaveName`) and never call `NSStatusBar.removeStatusItem` during app termination (`stop(removeStatusItem: false)`), so Hidden Bar and macOS menu bar managers preserve the icon's placement across quits and reinstalls.
-- Add/run tests appropriate to changed behavior; use fake fixtures, isolated temporary storage and test UserDefaults, never the real app suite/data.
-- Run the full suite before any Swift-changing commit. UI/performance fixes also need relevant lifecycle/idle verification; a build alone is insufficient.
-- Report what changed, validation performed and remaining gaps. Clearly separate static inspection, fixture tests, build success and live API/UI verification.
-
-## Build and install
-
-```bash
-xcodebuild test -project AIUsage.xcodeproj -scheme AIUsage \
-  -destination 'platform=macOS' -derivedDataPath DerivedData-Test
-
-# Build Release, install to /Applications and launch when requested.
-./scripts/install.sh
-```
-
-- Install and launch local builds only from `/Applications/AI Usage.app` (fallback `~/Applications` only when `/Applications` is not writable), and do not leave duplicate copies in `~/Applications/AI Usage.app`. Register the installed bundle with `lsregister -f` and unregister temporary build outputs (`DerivedData-*`) so menu bar managers (e.g. Hidden Bar) recognize it as the active system app. Verify the running executable path after restart.
-- Never commit `DerivedData-*`, `dist/`, credentials or local usage databases.
-- Upstream Sparkle OTA updates and `Info.plist` feed/key configuration are disabled (`UpdateController.checkForUpdates()` is a no-op placeholder until replaced by a custom updater); when porting or cherry-picking from a newer upstream release, bump `UpdateController.syncedUpstreamVersion` (in `AIUsage/Services/UpdateController.swift`) along with `UpdateConfigurationTests` and `SPECS.md` so the passive `Upstream <version>` footer notice hides until a strictly higher upstream release ships; do not publish fork releases unless explicitly requested.
 
 ## Documentation
 
@@ -89,3 +74,20 @@ xcodebuild test -project AIUsage.xcodeproj -scheme AIUsage \
 - Maintain these in place; do not add journals, dated update sections, probe logs or duplicate specs under `docs/`. Keep implementation trivia in code.
 - Keep each prose paragraph/list item on one source line; do not manually wrap at a column width. Preserve intentional breaks in code blocks and tables.
 - Preserve `LICENSE`, `NOTICE` and all required copyright/attribution blocks.
+
+## Build, install and verification
+
+```bash
+xcodebuild test -project AIUsage.xcodeproj -scheme AIUsage \
+  -destination 'platform=macOS' -derivedDataPath DerivedData-Test
+
+# Build Release, install to /Applications and launch when requested.
+./scripts/install.sh
+```
+
+- Add/run tests appropriate to changed behavior; use fake fixtures, isolated temporary storage and test UserDefaults, never the real app suite/data.
+- Run the full suite before any Swift-changing commit. UI/performance fixes also need relevant lifecycle/idle verification; a build alone is insufficient.
+- Report what changed, validation performed and remaining gaps. Clearly separate static inspection, fixture tests, build success and live API/UI verification.
+- Install and launch local builds only from `/Applications/AI Usage.app` (fallback `~/Applications` only when `/Applications` is not writable), and do not leave duplicate copies in `~/Applications/AI Usage.app`. Register the installed bundle with `lsregister -f` and unregister temporary build outputs (`DerivedData-*`) so menu bar managers (e.g. Hidden Bar) recognize it as the active system app. Verify the running executable path after restart.
+- Never commit `DerivedData-*`, `dist/`, credentials or local usage databases.
+- Upstream Sparkle OTA updates and `Info.plist` feed/key configuration are disabled (`UpdateController.checkForUpdates()` is a no-op placeholder until replaced by a custom updater); when porting or cherry-picking from a newer upstream release, bump `UpdateController.syncedUpstreamVersion` (in `AIUsage/Services/UpdateController.swift`) along with `UpdateConfigurationTests` and `SPECS.md` so the passive `Upstream <version>` footer notice hides until a strictly higher upstream release ships; do not publish fork releases unless explicitly requested.
