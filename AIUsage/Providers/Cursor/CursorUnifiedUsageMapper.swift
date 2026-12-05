@@ -85,7 +85,7 @@ enum CursorUnifiedUsageMapper {
                 prepaidDollars: number(sand?["prepaidAvailableCents"]).map { $0 / 100 },
                 additionalUsageResetsAt: billingReset, additionalUsageEnabled: billingEnabled,
                 additionalUsageUnavailable: billing == nil),
-            credentialSource: "Shared Cursor & Grok usage · Cursor app",
+            credentialSource: "Shared Grok Build & Grok usage · Grok Build app",
             diagnosticWarnings: ResponseSchemaWatch.deduplicated(warnings))
     }
 }

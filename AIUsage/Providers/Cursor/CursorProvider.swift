@@ -40,7 +40,7 @@ actor CursorProvider: UsageProvider {
         guard var auth = try authStore.load() else {
             throw ProviderFailure(
                 .authentication,
-                "Not logged in. Sign in through Cursor."
+                "Not logged in. Sign in through Grok Build."
             )
         }
         if auth.source == .keychain,
@@ -74,7 +74,7 @@ actor CursorProvider: UsageProvider {
         if usage.statusCode == 429 {
             throw ProviderFailure(
                 .rateLimited,
-                "Cursor is rate limited. Try again later.",
+                "Grok Build is rate limited. Try again later.",
                 retryAt: ProviderParsing.retryDate(
                     from: usage,
                     now: dateProvider.now()
@@ -100,7 +100,7 @@ actor CursorProvider: UsageProvider {
         async let shared = try? client.fetchDashboard(accessToken: sharedToken, path: "/api/dashboard/get-sand-usage-status", post: true)
         let snapshot = try await CursorUnifiedUsageMapper.map(legacy: legacy, dashboard: dashboard, shared: shared,
                                                      isMerged: merged, now: dateProvider.now())
-        return snapshot.withCredential(source: "Cursor desktop", account: email, email: email)
+        return snapshot.withCredential(source: "Grok Build desktop", account: email, email: email)
     }
 
     private func legacyPlanIsWeekly(_ response: HTTPResponse?) -> Bool {
@@ -115,12 +115,12 @@ actor CursorProvider: UsageProvider {
         } catch {
             throw ProviderFailure(
                 .transient,
-                "Cursor could not be reached."
+                "Grok Build could not be reached."
             )
         }
     }
 
-    /// Signing in to the editor again does not renew the Cursor CLI's login,
+    /// Signing in to the editor again does not renew the Grok Build CLI's login,
     /// so an expired CLI session names the command that does.
     private static func expiredSession(
         _ source: CursorAuthState.Source
@@ -129,12 +129,12 @@ actor CursorProvider: UsageProvider {
         case .sqlite, .sqliteEncrypted:
             ProviderFailure(
                 .authentication,
-                "Cursor session expired. Sign in again."
+                "Grok Build session expired. Sign in again."
             )
         case .keychain:
             ProviderFailure(
                 .authentication,
-                "Cursor CLI session expired. Run `agent login`."
+                "Grok Build CLI session expired. Run `agent login`."
             )
         }
     }
@@ -152,7 +152,7 @@ actor CursorProvider: UsageProvider {
         } catch {
             throw ProviderFailure(
                 .transient,
-                "Cursor could not refresh its session."
+                "Grok Build could not refresh its session."
             )
         }
         guard (200..<300).contains(response.statusCode),
@@ -177,7 +177,7 @@ actor CursorProvider: UsageProvider {
             } catch {
                 throw ProviderFailure(
                     .storage,
-                    "Cursor session could not be saved."
+                    "Grok Build session could not be saved."
                 )
             }
         case .keychain:

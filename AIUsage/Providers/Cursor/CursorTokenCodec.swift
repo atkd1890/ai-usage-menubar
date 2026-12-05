@@ -22,6 +22,6 @@ struct CursorTokenCodec {
     }
 
     static var failure: ProviderFailure {
-        ProviderFailure(.storage, "Cursor credentials could not be decrypted. Open Cursor and try again.")
+        ProviderFailure(.storage, "Grok Build credentials could not be decrypted. Open Grok Build and try again.")
     }
 }

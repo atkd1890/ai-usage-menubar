@@ -36,8 +36,8 @@ struct CursorAuthStore: Sendable {
     }
 
     func load() throws -> CursorAuthState? {
-        let storedAccess = stateValue(Self.accessTokenKey)
-        let storedRefresh = stateValue(Self.refreshTokenKey)
+        let storedAccess = try stateValue(Self.accessTokenKey)
+        let storedRefresh = try stateValue(Self.refreshTokenKey)
         let encrypted = [storedAccess, storedRefresh].contains {
             $0?.hasPrefix("cursor-safe-storage:") == true
         }
@@ -55,7 +55,7 @@ struct CursorAuthStore: Sendable {
         }
         let sqliteAccess = try decode(storedAccess)
         let sqliteRefresh = try decode(storedRefresh)
-        let membership = stateValue(Self.membershipTypeKey)?.lowercased()
+        let membership = try stateValue(Self.membershipTypeKey)?.lowercased()
         let keychainAccess = keychainValue(Self.accessTokenService)
         let keychainRefresh = keychainValue(Self.refreshTokenService)
 
@@ -134,22 +134,26 @@ struct CursorAuthStore: Sendable {
         }
         guard let password, !password.isEmpty else {
             throw ProviderFailure(.storage,
-                "Cursor Safe Storage key is missing. Open Cursor and sign in again.")
+                "Cursor Safe Storage key is missing. Open Grok Build and sign in again.")
         }
         return password
     }
 
-    private func stateValue(_ key: String) -> String? {
+    private func stateValue(_ key: String) throws -> String? {
         let sql =
             "SELECT value FROM ItemTable WHERE key = " +
             "'\(Self.sqlEscaped(key))' LIMIT 1"
-        guard let value = try? sqlite.queryValue(
-            path: Self.stateDatabasePath,
-            sql: sql
-        ) else {
+        do {
+            let value = try sqlite.queryValue(
+                path: Self.stateDatabasePath,
+                sql: sql
+            )
+            return Self.nonempty(value)
+        } catch let failure as ProviderFailure {
+            throw failure
+        } catch {
             return nil
         }
-        return Self.nonempty(value)
     }
 
     private func keychainValue(_ service: String) -> String? {

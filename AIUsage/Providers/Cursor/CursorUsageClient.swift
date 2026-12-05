@@ -44,7 +44,7 @@ struct CursorUsageClient: Sendable {
     func fetchDashboard(accessToken: String, path: String, post: Bool = false) async throws -> HTTPResponse {
         let cookie = try Self.sessionCookie(accessToken: accessToken)
         let allowed = ["/api/dashboard/v2/usage-status?scope=user", "/api/dashboard/get-sand-usage-status"]
-        guard allowed.contains(path) else { throw ProviderFailure(.invalidResponse, "Unexpected Cursor endpoint.") }
+        guard allowed.contains(path) else { throw ProviderFailure(.invalidResponse, "Unexpected Grok Build endpoint.") }
         return try await http.send(HTTPRequest(
             method: post ? .post : .get,
             url: URL(string: "https://cursor.com" + path)!,
@@ -61,7 +61,7 @@ struct CursorUsageClient: Sendable {
               let subject = json["sub"] as? String,
               let user = subject.split(separator: "|").last,
               user.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }) else {
-            throw ProviderFailure(.authentication, "Cursor account identity is unavailable.")
+            throw ProviderFailure(.authentication, "Grok Build account identity is unavailable.")
         }
         return "WorkosCursorSessionToken=\(user)%3A%3A\(accessToken)"
     }
@@ -103,14 +103,14 @@ actor CursorHTTPClient: HTTPClient {
     }
     func send(_ input: HTTPRequest) async throws -> HTTPResponse {
         guard input.url.scheme == "https", ["cursor.com", "api2.cursor.sh"].contains(input.url.host ?? "") else {
-            throw ProviderFailure(.invalidResponse, "Unexpected Cursor host.")
+            throw ProviderFailure(.invalidResponse, "Unexpected Grok Build host.")
         }
         var request = URLRequest(url: input.url)
         request.httpMethod = input.method.rawValue
         request.httpBody = input.body
         for (key, value) in input.headers { request.setValue(value, forHTTPHeaderField: key) }
         let (data, response) = try await session.data(for: request)
-        guard let response = response as? HTTPURLResponse else { throw ProviderFailure(.transient, "Cursor could not be reached.") }
+        guard let response = response as? HTTPURLResponse else { throw ProviderFailure(.transient, "Grok Build could not be reached.") }
         var headers: [String: String] = [:]
         for (key, value) in response.allHeaderFields { if let key = key as? String { headers[key] = String(describing: value) } }
         return HTTPResponse(statusCode: response.statusCode, headers: headers, body: data)

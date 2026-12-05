@@ -288,4 +288,13 @@ final class ProviderScopeTests: XCTestCase {
         XCTAssertEqual(progress.fraction(for: .remaining) ?? -1, 0.75, accuracy: 0.001)
         XCTAssertEqual(progress.fraction(for: .used) ?? -1, 0.25, accuracy: 0.001)
     }
+
+    func testCursorDescriptorIncludesGrokBuildAppAndExecutables() {
+        XCTAssertEqual(ProviderID.cursor.displayName, "Cursor")
+        let descriptor = ProviderID.cursor.descriptor
+        XCTAssertTrue(descriptor.installationIndicators.contains("/Applications/Grok Build.app"))
+        XCTAssertTrue(descriptor.installationIndicators.contains("~/Applications/Grok Build.app"))
+        XCTAssertTrue(descriptor.executableNames.contains("grok-build"))
+        XCTAssertTrue(descriptor.executableNames.contains("cursor"))
+    }
 }

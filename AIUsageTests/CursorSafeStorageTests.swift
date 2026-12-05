@@ -135,10 +135,10 @@ final class CursorSafeStorageTests: XCTestCase {
         )
         do {
             _ = try await providerNoRefresh.fetch()
-            XCTFail("Expected Cursor CLI session expired error")
+            XCTFail("Expected Grok Build CLI session expired error")
         } catch let failure as ProviderFailure {
             XCTAssertEqual(failure.kind, .authentication)
-            XCTAssertEqual(failure.message, "Cursor CLI session expired. Run `agent login`.")
+            XCTAssertEqual(failure.message, "Grok Build CLI session expired. Run `agent login`.")
         } catch {
             XCTFail("Unexpected error: \(error)")
         }
@@ -156,12 +156,23 @@ final class CursorSafeStorageTests: XCTestCase {
         )
         do {
             _ = try await providerFailedRefresh.fetch()
-            XCTFail("Expected Cursor CLI session expired error")
+            XCTFail("Expected Grok Build CLI session expired error")
         } catch let failure as ProviderFailure {
             XCTAssertEqual(failure.kind, .authentication)
-            XCTAssertEqual(failure.message, "Cursor CLI session expired. Run `agent login`.")
+            XCTAssertEqual(failure.message, "Grok Build CLI session expired. Run `agent login`.")
         } catch {
             XCTFail("Unexpected error: \(error)")
+        }
+    }
+
+    func testStoragePermissionErrorPropagatesInsteadOfLookingLoggedOut() {
+        let store = CursorAuthStore(sqlite: PermissionDeniedCursorSQLite(), keychain: MemoryKeychain())
+        XCTAssertThrowsError(try store.load()) { error in
+            guard let failure = error as? ProviderFailure else {
+                return XCTFail("Expected ProviderFailure, got \(error)")
+            }
+            XCTAssertEqual(failure.kind, .storage)
+            XCTAssertTrue(failure.message.contains("Privacy & Security"))
         }
     }
 
@@ -189,6 +200,17 @@ private final class CursorTestSQLite: SQLiteValueReading, @unchecked Sendable {
     func execute(path: String, sql: String) throws {
         lock.withLock { statements.append(sql) }
     }
+}
+
+private struct PermissionDeniedCursorSQLite: SQLiteValueReading {
+    func queryValue(path: String, sql: String) throws -> String? {
+        throw ProviderFailure(
+            .storage,
+            "macOS denied access to the selected app or browser data. Allow AI Usage access in Privacy & Security, then refresh."
+        )
+    }
+
+    func execute(path: String, sql: String) throws {}
 }
 
 private struct DeniedCursorKeychain: KeychainAccessing {

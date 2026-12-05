@@ -379,16 +379,40 @@ struct SQLiteCLIValueReader: SQLiteValueReading {
     }
 
     func queryValue(path: String, sql: String) throws -> String? {
-        guard FileManager.default.fileExists(atPath: expandHome(path)) else {
-            return nil
+        let expanded = expandHome(path)
+        let fd = Darwin.open(expanded, O_RDONLY)
+        if fd >= 0 {
+            Darwin.close(fd)
+        } else {
+            let err = errno
+            if err == EPERM || err == EACCES {
+                throw ProviderFailure(
+                    .storage,
+                    "macOS denied access to the selected app or browser data. Allow AI Usage access in Privacy & Security, then refresh."
+                )
+            }
+            if err == ENOENT {
+                return nil
+            }
         }
         let result = try runner.run(
             executable: "/usr/bin/sqlite3",
-            arguments: ["-readonly", expandHome(path), sql],
+            arguments: ["-readonly", expanded, sql],
             environment: [:],
             timeout: 5
         )
-        guard result.succeeded else { return nil }
+        guard result.succeeded else {
+            let stderr = result.stderr.lowercased()
+            if stderr.contains("operation not permitted")
+                || stderr.contains("permission denied")
+                || stderr.contains("authorization denied") {
+                throw ProviderFailure(
+                    .storage,
+                    "macOS denied access to the selected app or browser data. Allow AI Usage access in Privacy & Security, then refresh."
+                )
+            }
+            return nil
+        }
         let value = result.stdout.trimmingCharacters(
             in: .whitespacesAndNewlines
         )

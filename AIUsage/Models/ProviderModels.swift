@@ -94,7 +94,7 @@ enum ProviderID: String, CaseIterable, Codable, Identifiable, Sendable {
         switch self {
         case .claude: ["claude"]
         case .codex: ["codex"]
-        case .cursor: ["cursor"]
+        case .cursor: ["grok-build", "cursor", "grok"]
         case .antigravity: ["antigravity", "agy"]
         case .copilot: ["copilot", "github-copilot"]
         case .gemini, .manus, .kimi, .muse, .qwen, .adobe, .minimax, .qoder, .dola, .zai, .buddy: []
@@ -109,6 +109,8 @@ enum ProviderID: String, CaseIterable, Codable, Identifiable, Sendable {
             ["~/.codex", "~/.config/codex"]
         case .cursor:
             [
+                "/Applications/Grok Build.app",
+                "~/Applications/Grok Build.app",
                 "/Applications/Cursor.app",
                 "~/Applications/Cursor.app",
                 "~/Library/Application Support/Cursor"
@@ -814,7 +816,7 @@ struct UnifiedProductUsage: Equatable, Sendable, Identifiable {
     var id: String { product }
     var title: String {
         switch product {
-        case "cursor": "Cursor"
+        case "cursor": "Grok Build"
         case "grok-chat": "Grok Chat"
         default: product
         }
@@ -918,7 +920,7 @@ struct ProviderSnapshot: Equatable, Sendable {
     let xSubscription: XSubscriptionUsage?
     var displayName: String { xSubscription == nil ? provider.displayName : "X Subscription" }
     var dashboardSubtitle: String? {
-        if xSubscription != nil { return "Shared account limits • Cursor & Grok" }
+        if xSubscription != nil { return "Shared account limits • Grok Build & Grok" }
         switch provider {
         case .claude: return "Shared account limits • Chat, Code & Cowork"
         case .codex: return "Shared account limits • Codex & ChatGPT Work"

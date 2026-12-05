@@ -136,12 +136,12 @@ Current summary/detail conventions live in `ProviderDetailsLayout`: Claude, Code
 
 ### Cursor / X Subscription
 
-- Region: US.
-- Login methods (default first): Cursor desktop; Edge; Chrome.
-- Credential source: Cursor `state.vscdb` (safeStorage `v10`, `Cursor Safe Storage`), Cursor CLI Keychain (`cursor-access-token` / `cursor-refresh-token`); `WorkosCursorSessionToken`.
+- Region: US (provider ID `cursor` preserved; legacy plans display `Cursor`, unified plans display `X Subscription`).
+- Login methods (default first): Grok Build / Cursor desktop (`Grok Build.app`, formerly `Cursor.app`, cask `grok-build-app`); Edge; Chrome.
+- Credential source: `~/Library/Application Support/Cursor/User/globalStorage/state.vscdb` (safeStorage `v10`, `Cursor Safe Storage`), Cursor CLI Keychain (`cursor-access-token` / `cursor-refresh-token`); `WorkosCursorSessionToken`.
 - Auth behavior: Access tokens renewed from Cursor CLI Keychain items are cached in memory per `refreshToken` and never written back to the CLI Keychain; expired CLI sessions prompt `agent login`.
 - Read-only endpoints: `api2.cursor.sh` DashboardService RPCs; `cursor.com/api/dashboard/v2/usage-status`, `get-sand-usage-status`.
-- Data families: Legacy Total/Auto/API quotas or shared weekly pool; consumed share by Cursor/Grok Chat/Grok Tasks; additional spend/cap/enablement, prepaid monetary balance.
+- Data families: Legacy Total/Auto/API quotas or shared weekly pool; consumed share by Grok Build/Grok Chat/Grok Tasks; additional spend/cap/enablement, prepaid monetary balance.
 
 ### Antigravity
 
