@@ -127,6 +127,7 @@ actor DolaProvider: UsageProvider {
         }
         for (key, title) in [("has_business_subscription", "Business plan"),
                              ("has_team_subscription", "Team plan"),
+                             ("has_team_lite_subscription", "Team Lite plan"),
                              ("hasEnterpriseSubscription", "Enterprise plan")] {
             if member[key] as? Bool == true {
                 details.append(ProviderUsageDetail(id: "dola." + key, title: title, value: "Active"))
@@ -207,7 +208,7 @@ actor DolaProvider: UsageProvider {
             throw ProviderFailure(.invalidResponse, "Dola returned no supported account usage.")
         }
         return ProviderSnapshot(provider: .dola,
-            planName: active == false ? "Free" : (display["product_name"] as? String).map(QuotaDiscovery.title),
+            planName: active == false ? "Free" : (ProviderParsing.string(display["product_name"]) ?? ProviderParsing.string(display["short_name"])).map(QuotaDiscovery.title),
             windows: windows, fetchedAt: now, credentialSource: source, accountLabel: historyID, accountEmail: AccountEmail.validated(email),
             usageDetails: details, diagnosticWarnings: ResponseSchemaWatch.deduplicated(warnings))
     }

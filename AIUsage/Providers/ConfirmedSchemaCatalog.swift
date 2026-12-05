@@ -99,13 +99,13 @@ enum ConfirmedSchemaCatalog {
             "is_membership_gift", "member_info", "package_entitlement_groups", "quota_package_entitlement_groups",
             "service_current_time", "show_benefit_package_entry", "switch_data", "upgrade_guide", "window_limit_section"
         ]),
-        "Dola member": EndpointConfirmedSchema(jsonKeys: ["has_business_subscription", "has_team_subscription",
-            "hasActiveSubscription", "hasEnterpriseSubscription", "usr_type"]),
+        "Dola member": EndpointConfirmedSchema(jsonKeys: ["has_business_subscription", "has_team_lite_subscription",
+            "has_team_subscription", "hasActiveSubscription", "hasEnterpriseSubscription", "usr_type"]),
         "Dola window section": EndpointConfirmedSchema(jsonKeys: ["entitlement_count", "usage_exhausted", "window_limit_groups"]),
         "Dola subscription": EndpointConfirmedSchema(jsonKeys: ["agreement_price", "agreement_status", "agreement_type",
             "display", "effective_time", "end_time", "has_switched", "is_gift", "next_deduct_time", "period_type",
-            "sku_key", "source_type", "start_time", "status", "subscription_id", "subscription_type", "timezone"]),
-        "Dola subscription display": EndpointConfirmedSchema(jsonKeys: ["product_name"]),
+            "product_line", "sku_key", "source_type", "start_time", "status", "subscription_id", "subscription_type", "timezone"]),
+        "Dola subscription display": EndpointConfirmedSchema(jsonKeys: ["product_name", "short_name"]),
         "Dola status": EndpointConfirmedSchema(jsonKeys: ["has_subscribed", "is_subscribing"]),
         "Dola usage": EndpointConfirmedSchema(jsonKeys: ["service_current_time", "total_used_percent", "window_limit_groups"]),
         "Dola ogf": EndpointConfirmedSchema(jsonKeys: ["quota_left", "total_quota"])
@@ -116,7 +116,8 @@ enum ConfirmedSchemaCatalog {
         // Displayed: five_hour, seven_day, seven_day_sonnet, seven_day_*, extra_usage, spend, limits, cedar_ember, seven_day_breakdown.
         // Confirmed-ignored: experiment flags (amber_*, brass_thimble, cinder_cove, copper_kite, granite_teacup, harbor_lantern,
         //   iguana_necktie, juniper_tide, maple_sundial, nimbus_quill, starry_waterfall, tangelo, wattle_ember),
-        //   weekly_scoped_shares (allowance metadata), member_dashboard_available, indicator, pace, promo_credits, omelette_promotional.
+        //   weekly_scoped_shares (allowance metadata), member_dashboard_available, indicator, pace, promo_credits, omelette_promotional,
+        //   message_limit, usage_credits_settings_path, usage_scopes.
         "Claude": EndpointConfirmedSchema(
             jsonKeys: [
                 "five_hour", "seven_day", "seven_day_sonnet", "seven_day_opus",
@@ -124,6 +125,7 @@ enum ConfirmedSchemaCatalog {
                 "seven_day_breakdown", "extra_usage", "spend", "limits",
                 "cedar_ember", "weekly_scoped_shares", "member_dashboard_available",
                 "indicator", "pace", "promo_credits", "omelette_promotional",
+                "message_limit", "usage_credits_settings_path", "usage_scopes",
                 "amber_cistern", "amber_cistern_offer", "amber_gauge", "amber_ladder",
                 "brass_thimble", "cinder_cove", "copper_kite", "granite_teacup",
                 "harbor_lantern", "iguana_necktie", "juniper_tide", "maple_sundial",
@@ -131,10 +133,10 @@ enum ConfirmedSchemaCatalog {
             ],
             jsonKeyPrefixes: ["seven_day_"]
         ),
-        // Displayed: utilization, resets_at. Confirmed-ignored: limit_dollars, remaining_dollars, used_dollars, locked_reason.
+        // Displayed: utilization_precise, utilization, resets_at. Confirmed-ignored: limit_dollars, remaining_dollars, used_dollars, locked_reason.
         "Claude window": EndpointConfirmedSchema(
             jsonKeys: [
-                "utilization", "resets_at", "limit_dollars",
+                "utilization", "utilization_precise", "resets_at", "limit_dollars",
                 "remaining_dollars", "used_dollars", "locked_reason"
             ]
         ),
@@ -175,9 +177,9 @@ enum ConfirmedSchemaCatalog {
                 "gives_back_weekly", "paused", "percent_used"
             ]
         ),
-        // Displayed: is_active, kind, percent, resets_at, scope. Confirmed-ignored: group, severity.
+        // Displayed: is_active, kind, percent_precise, percent, resets_at, scope. Confirmed-ignored: group, severity.
         "Claude limit": EndpointConfirmedSchema(
-            jsonKeys: ["group", "is_active", "kind", "percent", "resets_at", "scope", "severity"]
+            jsonKeys: ["group", "is_active", "kind", "percent", "percent_precise", "resets_at", "scope", "severity"]
         ),
         // Displayed: as_of, window_started_at, rows.
         "Claude breakdown": EndpointConfirmedSchema(
@@ -304,13 +306,13 @@ enum ConfirmedSchemaCatalog {
         ),
         // Displayed: isUnified, usagePercent, nextResetTimestampUtc, prepaidAvailableCents, cursorPlanName, grokPlanLabel.
         // Confirmed-ignored: currentPeriodStart, billingBrand, additionalUsageLimit, hasAvailableUsage, hasNonZeroIncludedLimit,
-        //   onDemandSettings, unifiedBillingUrl, unifiedUpsellButtons, upgradeOption, upgradeRecommendation, upgradeRecommendations, wouldRefuseSend.
+        //   onDemandSettings, planStanding, unifiedBillingUrl, unifiedUpsellButtons, upgradeOption, upgradeRecommendation, upgradeRecommendations, wouldRefuseSend.
         "X Subscription sand": EndpointConfirmedSchema(
             jsonKeys: [
                 "isUnified", "usagePercent", "nextResetTimestampUtc", "prepaidAvailableCents",
                 "currentPeriodStart", "cursorPlanName", "grokPlanLabel", "billingBrand",
                 "additionalUsageLimit", "hasAvailableUsage", "hasNonZeroIncludedLimit",
-                "onDemandSettings", "unifiedBillingUrl", "unifiedUpsellButtons",
+                "onDemandSettings", "planStanding", "unifiedBillingUrl", "unifiedUpsellButtons",
                 "upgradeOption", "upgradeRecommendation", "upgradeRecommendations", "wouldRefuseSend"
             ]
         )
@@ -535,12 +537,12 @@ enum ConfirmedSchemaCatalog {
         ),
         // Displayed: token_plan_tier, plan_name, op_credit_summary, opcredit_balance, total_remains_credit, daily_login_gift_credit_remaining, op_group_id, email, user_email.
         // Confirmed-ignored: can_upgrade, expires_at, has_token_plan, is_migrated_to_op,
-        //   is_pro_builder, next_plan_name, pending_credit, plan_type, purchase_source, subscription_type, upgrade_action, will_renewal.
+        //   is_pro_builder, model_display, next_plan_name, pending_credit, plan_type, purchase_source, subscription_type, upgrade_action, will_renewal.
         "MiniMax membership": EndpointConfirmedSchema(
             jsonKeys: [
                 "base_resp", "can_upgrade", "daily_login_gift_credit_remaining",
                 "expires_at", "has_token_plan", "is_migrated_to_op",
-                "is_pro_builder", "next_plan_name", "op_credit_summary",
+                "is_pro_builder", "model_display", "next_plan_name", "op_credit_summary",
                 "op_group_id", "opcredit_balance", "pending_credit", "plan_name",
                 "plan_type", "purchase_source", "subscription_type",
                 "token_plan_tier", "total_remains_credit", "upgrade_action",

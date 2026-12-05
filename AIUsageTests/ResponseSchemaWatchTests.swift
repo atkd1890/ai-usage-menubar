@@ -675,6 +675,77 @@ final class ResponseSchemaWatchTests: XCTestCase {
         XCTAssertTrue(pbDetail.contains("#10: msg (4 B, tags: #1, #2)"))
     }
 
+    func testNewDecember2026FieldsForClaudeDolaMiniMaxAndXSubscription() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+        let claude = try ClaudeUsageMapper.map(
+            response: httpResponse(json: """
+            {
+              "five_hour": {"utilization": 7, "utilization_precise": 6.6, "resets_at": "2027-01-15T12:00:00Z"},
+              "seven_day": {"utilization": 41, "utilization_precise": 40.5, "resets_at": "2027-01-20T00:00:00Z"},
+              "limits": [
+                {"kind": "weekly_scoped", "percent": 12, "percent_precise": 12.3, "is_active": true, "resets_at": "2027-01-20T00:00:00Z", "scope": {"model": {"display_name": "Fable"}}}
+              ],
+              "message_limit": null,
+              "usage_credits_settings_path": "/settings/usage",
+              "usage_scopes": null
+            }
+            """),
+            credentials: ClaudeOAuth(subscriptionType: "max", rateLimitTier: nil),
+            now: now
+        )
+        XCTAssertEqual(claude.window(for: .session)?.usedPercent ?? -1, 6.6, accuracy: 0.001)
+        XCTAssertEqual(claude.window(for: .weekly)?.usedPercent ?? -1, 40.5, accuracy: 0.001)
+        XCTAssertEqual(claude.window(for: .fable)?.usedPercent ?? -1, 12.3, accuracy: 0.001)
+        XCTAssertTrue(claude.allDiagnosticWarnings.isEmpty, "Claude warnings: \(claude.allDiagnosticWarnings)")
+
+        let dola = try DolaProvider.map(
+            overview: httpResponse(json: """
+            {
+              "code": 0,
+              "data": {
+                "member_info": {"hasActiveSubscription": true, "has_team_lite_subscription": true},
+                "current_subscription": {"product_line": "membership", "display": {"short_name": "Free trial"}}
+              }
+            }
+            """),
+            supplemental: [
+                "status": httpResponse(json: #"{"code":0,"data":{"has_subscribed":true,"is_subscribing":false}}"#),
+                "usage": httpResponse(json: #"{"code":0,"data":{"total_used_percent":12,"service_current_time":1800000000,"window_limit_groups":[]}}"#),
+                "ogf": httpResponse(json: #"{"code":0,"data":{"quota_left":5,"total_quota":10}}"#)
+            ],
+            source: "Dola desktop",
+            historyID: "dola-test",
+            email: nil,
+            now: now
+        )
+        XCTAssertEqual(dola.planName, "Free trial")
+        XCTAssertTrue(dola.usageDetails.contains { $0.id == "dola.has_team_lite_subscription" && $0.title == "Team Lite plan" && $0.value == "Active" })
+        XCTAssertTrue(dola.allDiagnosticWarnings.isEmpty, "Dola warnings: \(dola.allDiagnosticWarnings)")
+
+        let minimax = try MiniMaxProvider.map(
+            remains: httpResponse(json: #"{"model_remains":[{"model_name":"MiniMax-M3","current_interval_total_percent":100,"current_interval_used_percent":10,"current_interval_remaining_percent":90,"remains_time":3600}]}"#),
+            membership: httpResponse(json: #"{"data":{"plan_name":"Plus","model_display":{"minimax/MiniMax-M3":{"access_state":"available"}}}}"#),
+            credentialSource: "MiniMax Code OAuth",
+            now: now
+        )
+        XCTAssertTrue(minimax.allDiagnosticWarnings.isEmpty, "MiniMax warnings: \(minimax.allDiagnosticWarnings)")
+
+        let legacy = try CursorUsageMapper.map(
+            usageResponse: httpResponse(json: #"{"enabled":true,"billingCycleEnd":"2027-02-01T00:00:00Z","planUsage":{"totalPercentUsed":10,"limit":100,"remaining":90,"totalSpend":0}}"#),
+            planResponse: httpResponse(json: #"{"isMerged":true,"planInfo":{"planName":"Plus"}}"#),
+            now: now
+        )
+        let xSub = try CursorUnifiedUsageMapper.map(
+            legacy: legacy,
+            dashboard: httpResponse(json: #"{"availability":"available","weeklyIncludedUsage":{"usedCents":100,"budgetCents":1000,"periodStart":"2027-01-10T00:00:00Z","resetsAt":"2027-01-20T00:00:00Z"},"weeklyIncludedUsageByProduct":[{"product":"grok-chat","cents":100}]}"#),
+            shared: httpResponse(json: #"{"isUnified":true,"planStanding":{"holder":"SAND_PLAN_HOLDER_PERSONAL","billingPlace":"SAND_PLAN_BILLING_PLACE_XAI_WEB"}}"#),
+            isMerged: true,
+            now: now
+        )
+        XCTAssertTrue(xSub.allDiagnosticWarnings.isEmpty, "X Sub warnings: \(xSub.allDiagnosticWarnings)")
+    }
+
     // MARK: - Protobuf test helpers
 
     private func pbTag(_ number: Int, wireType: Int) -> Data {

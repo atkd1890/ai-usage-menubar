@@ -98,10 +98,12 @@ enum ClaudeUsageMapper {
         appendFable(body["limits"], to: &windows)
         var notices: [ProviderUsageDetail] = []
         for key in body.keys.sorted() where key.hasPrefix("seven_day_") && key != "seven_day_sonnet" {
-            guard let quota = ProviderParsing.object(body[key]), quota["utilization"] != nil else { continue }
+            guard let quota = ProviderParsing.object(body[key]),
+                  quota["utilization_precise"] != nil || quota["utilization"] != nil else { continue }
             if let window = QuotaDiscovery.window(id: "claude." + key,
                 title: QuotaDiscovery.name(String(key.dropFirst(10))) + " · Weekly",
-                used: QuotaDiscovery.number(quota["utilization"]), reset: ProviderParsing.date(quota["resets_at"])) {
+                used: QuotaDiscovery.number(quota["utilization_precise"]) ?? QuotaDiscovery.number(quota["utilization"]),
+                reset: ProviderParsing.date(quota["resets_at"])) {
                 windows.append(window)
             } else { notices.append(QuotaDiscovery.notice(key)) }
         }
@@ -115,7 +117,8 @@ enum ClaudeUsageMapper {
             let cadence = ProviderParsing.string(limit["kind"]) ?? "scoped"
             let id = "claude.scoped." + cadence + "." + name
             if let window = QuotaDiscovery.window(id: id, title: name + " · " + QuotaDiscovery.name(cadence),
-                used: QuotaDiscovery.number(limit["percent"]), reset: ProviderParsing.date(limit["resets_at"])) {
+                used: QuotaDiscovery.number(limit["percent_precise"]) ?? QuotaDiscovery.number(limit["percent"]),
+                reset: ProviderParsing.date(limit["resets_at"])) {
                 if !windows.contains(where: { $0.kind == window.kind }) { windows.append(window) }
             } else { notices.append(QuotaDiscovery.notice(id)) }
         }
@@ -259,7 +262,7 @@ enum ClaudeUsageMapper {
     ) {
         guard
             let object = ProviderParsing.object(value),
-            let used = ProviderParsing.double(object["utilization"])
+            let used = ProviderParsing.double(object["utilization_precise"]) ?? ProviderParsing.double(object["utilization"])
         else {
             return
         }
@@ -284,7 +287,7 @@ enum ClaudeUsageMapper {
                 let scope = ProviderParsing.object(limit["scope"]),
                 let model = ProviderParsing.object(scope["model"]),
                 ProviderParsing.string(model["display_name"]) == "Fable",
-                let used = ProviderParsing.double(limit["percent"])
+                let used = ProviderParsing.double(limit["percent_precise"]) ?? ProviderParsing.double(limit["percent"])
             else {
                 continue
             }
