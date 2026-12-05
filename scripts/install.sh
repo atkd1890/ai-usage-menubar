@@ -44,6 +44,23 @@ mkdir -p "$install_directory"
 rm -rf "$installed_application"
 /usr/bin/ditto "$built_application" "$installed_application"
 
+sign_identity="${AI_USAGE_SIGN_IDENTITY:-}"
+if [[ -z "$sign_identity" ]]; then
+    valid_identities="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+    if grep -q '"AI Usage Local Signing"' <<< "$valid_identities"; then
+        sign_identity="AI Usage Local Signing"
+    else
+        sign_identity="$(sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' <<< "$valid_identities" | head -n 1 || true)"
+    fi
+fi
+
+if [[ -n "$sign_identity" ]]; then
+    codesign --force --deep --sign "$sign_identity" "$installed_application"
+    printf 'Signed AI Usage with "%s"\n' "$sign_identity"
+else
+    printf 'Note: Using ad-hoc signature. Create a "AI Usage Local Signing" Code Signing certificate in Keychain Access to preserve Privacy & Security permissions across rebuilds.\n'
+fi
+
 lsregister="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 if [[ -x "$lsregister" ]]; then
     shopt -s nullglob

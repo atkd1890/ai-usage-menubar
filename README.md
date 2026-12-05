@@ -66,7 +66,7 @@ If a card has an API warning, inspect it before choosing **Update**. Update ackn
 | --- | --- | --- |
 | **Claude** | Session, weekly, Fable/scoped limits, consumed-usage breakdown (Code, Chats, Cowork), reset grants, extra usage | Claude Code OAuth, Claude desktop, Edge, Chrome |
 | **Codex** | Session, weekly, Spark and other limits, flex credits, banked resets | Codex / ChatGPT desktop OAuth, Edge, Chrome |
-| **Cursor / X Subscription** | Total/Auto/API usage, or the shared weekly pool with Cursor/Grok product split, additional usage, prepaid balance | Cursor desktop, Edge, Chrome |
+| **Cursor / X Subscription** | Total/Auto/API usage, or the shared weekly pool with Grok Build/Grok product split, additional usage, prepaid balance | Grok Build / Cursor desktop, Edge, Chrome |
 | **Antigravity** | Antigravity app Gemini, Argon and 3rd-party pools; Code Assist excluded | Antigravity desktop |
 | **GitHub Copilot** | Monthly and completions quotas, unlimited plans | Copilot editor login, GitHub CLI |
 | **Gemini** | Five-hour and weekly Gemini app limits, AI credits, Google Flow and Flow Music credits | Gemini desktop app (optionally + Edge/Chrome for Flow), Edge, Chrome |
@@ -212,6 +212,8 @@ AI_USAGE_SKIP_OPEN=1 ./scripts/install.sh
 ```
 
 Local builds install to `/Applications/AI Usage.app` (fallback `~/Applications` only if `/Applications` is not writable) without duplicate copies in `~/Applications`. Build artifacts stay in `DerivedData-Install/Build/Products/Release/`. After restarting, verify that the running executable is under `/Applications/AI Usage.app`.
+
+To keep macOS Privacy & Security (TCC) permissions across rebuilds instead of falling back to an ad-hoc `cdhash` signature, create a self-signed Code Signing certificate named `AI Usage Local Signing` once in Keychain Access (Certificate Assistant → Create a Certificate… → Identity Type: `Self Signed Root`, Certificate Type: `Code Signing`). `./scripts/install.sh` automatically signs `/Applications/AI Usage.app` with `AI_USAGE_SIGN_IDENTITY`, `AI Usage Local Signing`, or the first valid `Apple Development` identity found in Keychain.
 
 To update a local checkout, first inspect `git status` and preserve any uncommitted work, update `develop` with your intended Git workflow, quit the old app and rerun the install script. Upstream Sparkle OTA updates and `Info.plist` feed configuration are disabled in this fork until replaced by a custom update mechanism; only a passive read-only `Upstream <version>` footer notice remains for tracking newer upstream releases.
 
