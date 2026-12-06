@@ -81,12 +81,13 @@ Read this file on every coding task. Keep universal working rules here; product 
 xcodebuild test -project AIUsage.xcodeproj -scheme AIUsage \
   -destination 'platform=macOS' -derivedDataPath DerivedData-Test
 
-# Build Release, install to /Applications and launch when requested.
+# Build Release, install to /Applications and launch after each completed app code fix.
 ./scripts/install.sh
 ```
 
 - Add/run tests appropriate to changed behavior; use fake fixtures, isolated temporary storage and test UserDefaults, never the real app suite/data.
 - Run the full suite before any Swift-changing commit. UI/performance fixes also need relevant lifecycle/idle verification; a build alone is insufficient.
+- Always rebuild, install and relaunch `/Applications/AI Usage.app` via `./scripts/install.sh` (and verify the running executable path) after completing each app code fix or feature change once tests pass; documentation-only edits do not need a rebuild.
 - Report what changed, validation performed and remaining gaps. Clearly separate static inspection, fixture tests, build success and live API/UI verification.
 - Install and launch local builds only from `/Applications/AI Usage.app` (fallback `~/Applications` only when `/Applications` is not writable), and do not leave duplicate copies in `~/Applications/AI Usage.app`. Register the installed bundle with `lsregister -f` and unregister temporary build outputs (`DerivedData-*`) so menu bar managers (e.g. Hidden Bar) recognize it as the active system app. `scripts/install.sh` signs the installed bundle with `AI_USAGE_SIGN_IDENTITY`, `AI Usage Local Signing`, or `Apple Development` when present in Keychain so macOS TCC permissions survive rebuilds. Verify the running executable path after restart.
 - Never commit `DerivedData-*`, `dist/`, credentials or local usage databases.
