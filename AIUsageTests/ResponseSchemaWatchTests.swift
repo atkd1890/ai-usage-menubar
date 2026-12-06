@@ -585,7 +585,7 @@ final class ResponseSchemaWatchTests: XCTestCase {
         // 8. Kimi
         let kimi = try ConsumerQuotaProvider.kimi(
             subscription: httpResponse(json: #"{"balances":[{"amountUsedRatio":0,"domain":"DOMAIN_NEXUS","expireTime":"2026-12-13T00:00:00Z","feature":"FEATURE_OMNI"}],"cancelRetentionGroup":"CONTROL","capabilities":[],"subscription":{"goods":{"title":"Free"}}}"#),
-            stats: httpResponse(json: #"{"subscriptionBalance":{"amountUsedRatio":0,"feature":"FEATURE_OMNI","unit":"UNIT_CREDIT"}}"#),
+            stats: httpResponse(json: #"{"subscriptionBalance":{"amountUsedRatio":0,"feature":"FEATURE_OMNI","unit":"UNIT_CREDIT","upcomingExpiration":{"timestamp":"2026-12-13T03:16:38.090225Z"}}}"#),
             code: httpResponse(json: #"{"totalQuota":{"limit":"100","remaining":"100"}}"#)
         )
         XCTAssertTrue(kimi.allDiagnosticWarnings.isEmpty, "Kimi warnings: \(kimi.allDiagnosticWarnings)")

@@ -357,6 +357,24 @@ final class ConsumerQuotaTests: XCTestCase {
         XCTAssertEqual(code5h.remainingCount, 150)
         XCTAssertEqual(code5h.limitCount, 200)
     }
+
+    func testKimiUsesUpcomingExpirationTimestampAsResetFallback() throws {
+        let subscription = httpResponse(json: #"{"subscription":{"goods":{"title":"Free"}}}"#)
+        let fallbackOnly = try ConsumerQuotaProvider.kimi(
+            subscription: subscription,
+            stats: httpResponse(json: #"{"subscriptionBalance":{"feature":"FEATURE_OMNI","amountUsedRatio":0.2,"upcomingExpiration":{"timestamp":"2026-12-13T03:16:38.090225Z"}}}"#)
+        )
+        let expectedFallback = ISO8601DateFormatter()
+        expectedFallback.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        XCTAssertEqual(fallbackOnly.windows.first?.resetsAt, expectedFallback.date(from: "2026-12-13T03:16:38.090225Z"))
+        XCTAssertTrue(fallbackOnly.allDiagnosticWarnings.isEmpty)
+
+        let preferredExpire = try ConsumerQuotaProvider.kimi(
+            subscription: subscription,
+            stats: httpResponse(json: #"{"subscriptionBalance":{"feature":"FEATURE_OMNI","amountUsedRatio":0.2,"expireTime":"2026-12-20T00:00:00Z","upcomingExpiration":{"timestamp":"2026-12-13T03:16:38.090225Z"}}}"#)
+        )
+        XCTAssertEqual(preferredExpire.windows.first?.resetsAt, ISO8601DateFormatter().date(from: "2026-12-20T00:00:00Z"))
+    }
     func testScopedReaderCRCAndSnappyBounds() throws {
         // Raw Snappy: length 5, literal 'hello'.
         XCTAssertEqual(try ScopedLocalStorageReader.snappy(Data([5,16] + Array("hello".utf8))), Data("hello".utf8))

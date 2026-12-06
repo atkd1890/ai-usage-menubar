@@ -361,7 +361,10 @@ actor ConsumerQuotaProvider: UsageProvider {
                 title: QuotaDiscovery.name(feature.replacingOccurrences(of: "FEATURE_", with: "")))
             if let ratio = number(raw), (0...1).contains(ratio) {
                 if !windows.contains(where: { $0.kind == kind }) {
-                    windows.append(QuotaWindow(kind: kind, usedPercent: ratio * 100, resetsAt: date(balance["expireTime"])))
+                    let resetsAt = date(balance["expireTime"])
+                        ?? date(balance["resetTime"])
+                        ?? date((balance["upcomingExpiration"] as? [String: Any])?["timestamp"])
+                    windows.append(QuotaWindow(kind: kind, usedPercent: ratio * 100, resetsAt: resetsAt))
                 }
             } else { notices.append(QuotaDiscovery.notice(feature)) }
         }

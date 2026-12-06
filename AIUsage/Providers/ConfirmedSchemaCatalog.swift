@@ -454,12 +454,12 @@ enum ConfirmedSchemaCatalog {
         "Kimi GetSubscriptionStats": EndpointConfirmedSchema(
             jsonKeys: ["balances", "subscriptionBalance", "ratelimitCode7d"]
         ),
-        // Displayed: amountUsedRatio, expireTime, resetTime, feature.
+        // Displayed: amountUsedRatio, expireTime, resetTime, upcomingExpiration (timestamp fallback), feature.
         // Confirmed-ignored: domain, id, type, unit.
         "Kimi balance": EndpointConfirmedSchema(
             jsonKeys: [
                 "amountUsedRatio", "domain", "expireTime", "resetTime",
-                "feature", "id", "type", "unit"
+                "feature", "id", "type", "unit", "upcomingExpiration"
             ]
         ),
         // Displayed: usages (paid Kimi Code). Confirmed-ignored: totalQuota (free account default 100/100 stub).
