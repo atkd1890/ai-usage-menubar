@@ -781,4 +781,159 @@ final class ResponseSchemaWatchTests: XCTestCase {
         }
         return out
     }
+
+    func testObservedKeysDebounceStreakAndResetWhenKeyReappears() {
+        let store = ConfirmedSchemaStore(fileURL: nil)
+        let first = store.observe(
+            provider: .claude,
+            accountKey: "acct-a",
+            planName: "Pro",
+            endpoints: ["Claude": ["five_hour", "seven_day", "seven_day_sonnet"]]
+        )
+        XCTAssertTrue(first.isEmpty)
+
+        // First absence: debounced, no warning yet.
+        let missOnce = store.observe(
+            provider: .claude,
+            accountKey: "acct-a",
+            planName: "Pro",
+            endpoints: ["Claude": ["five_hour", "seven_day"]]
+        )
+        XCTAssertTrue(missOnce.isEmpty)
+
+        // Reappearing resets the missing streak.
+        let reappeared = store.observe(
+            provider: .claude,
+            accountKey: "acct-a",
+            planName: "Pro",
+            endpoints: ["Claude": ["five_hour", "seven_day", "seven_day_sonnet"]]
+        )
+        XCTAssertTrue(reappeared.isEmpty)
+
+        // Missing once again does not immediately warn; second consecutive miss warns.
+        let missAgain = store.observe(
+            provider: .claude,
+            accountKey: "acct-a",
+            planName: "Pro",
+            endpoints: ["Claude": ["five_hour", "seven_day"]]
+        )
+        XCTAssertTrue(missAgain.isEmpty)
+
+        let missTwice = store.observe(
+            provider: .claude,
+            accountKey: "acct-a",
+            planName: "Pro",
+            endpoints: ["Claude": ["five_hour", "seven_day"]]
+        )
+        XCTAssertEqual(missTwice.count, 1)
+        XCTAssertEqual(missTwice.first?.kind, .schemaRemoved)
+        XCTAssertEqual(missTwice.first?.summary, "Previously seen field missing in Claude")
+        XCTAssertEqual(missTwice.first?.detail, "seven_day_sonnet")
+    }
+
+    func testObservedKeysIncludePlanChangeContextAndConfirmPersistsDrop() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let fileURL = dir.appendingPathComponent("confirmed-schemas.json")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = ConfirmedSchemaStore(fileURL: fileURL)
+        _ = store.observe(
+            provider: .claude,
+            accountKey: "acct-plan",
+            planName: "Pro",
+            endpoints: ["Claude": ["five_hour", "seven_day", "seven_day_opus"]]
+        )
+        _ = store.observe(
+            provider: .claude,
+            accountKey: "acct-plan",
+            planName: "Free",
+            endpoints: ["Claude": ["five_hour", "seven_day"]]
+        )
+        let warnings = store.observe(
+            provider: .claude,
+            accountKey: "acct-plan",
+            planName: "Free",
+            endpoints: ["Claude": ["five_hour", "seven_day"]]
+        )
+        XCTAssertEqual(warnings.count, 1)
+        XCTAssertEqual(warnings.first?.summary, "Plan changed — field missing in Claude")
+        XCTAssertEqual(warnings.first?.detail, "Pro → Free: seven_day_opus")
+
+        store.confirm(warnings: warnings, for: .claude)
+        XCTAssertTrue(store.isConfirmed(try XCTUnwrap(warnings.first), for: .claude))
+
+        let reloaded = ConfirmedSchemaStore(fileURL: fileURL)
+        XCTAssertTrue(reloaded.isConfirmed(try XCTUnwrap(warnings.first), for: .claude))
+        let afterConfirm = reloaded.observe(
+            provider: .claude,
+            accountKey: "acct-plan",
+            planName: "Free",
+            endpoints: ["Claude": ["five_hour", "seven_day"]]
+        )
+        XCTAssertTrue(afterConfirm.isEmpty)
+    }
+
+    func testEphemeralJSONKeysNeverTriggerObservedMissingWarnings() {
+        let store = ConfirmedSchemaStore(fileURL: nil)
+        _ = store.observe(
+            provider: .kimi,
+            accountKey: "kimi-acct",
+            planName: "Free",
+            endpoints: ["Kimi balance": ["amountUsedRatio", "feature", "upcomingExpiration"]]
+        )
+        for _ in 0..<3 {
+            let warnings = store.observe(
+                provider: .kimi,
+                accountKey: "kimi-acct",
+                planName: "Free",
+                endpoints: ["Kimi balance": ["amountUsedRatio", "feature"]]
+            )
+            XCTAssertTrue(warnings.isEmpty)
+        }
+    }
+
+    func testObservedKeysAreIsolatedPerAccount() {
+        let store = ConfirmedSchemaStore(fileURL: nil)
+        _ = store.observe(
+            provider: .claude,
+            accountKey: "acct-1",
+            planName: "Pro",
+            endpoints: ["Claude": ["five_hour", "seven_day", "seven_day_sonnet"]]
+        )
+        let otherAccount = store.observe(
+            provider: .claude,
+            accountKey: "acct-2",
+            planName: "Free",
+            endpoints: ["Claude": ["five_hour"]]
+        )
+        XCTAssertTrue(otherAccount.isEmpty)
+        let otherAccountSecond = store.observe(
+            provider: .claude,
+            accountKey: "acct-2",
+            planName: "Free",
+            endpoints: ["Claude": ["five_hour"]]
+        )
+        XCTAssertTrue(otherAccountSecond.isEmpty)
+    }
+
+    func testSchemaObservationCollectorUnionsRepeatedEndpointObjects() {
+        let store = ConfirmedSchemaStore(fileURL: nil)
+        let collector = SchemaObservationCollector()
+        SchemaObservationContext.$current.withValue(collector) {
+            _ = ResponseSchemaWatch.confirmedJSONKeys(
+                in: ["amountUsedRatio": 0.1, "feature": "FEATURE_OMNI", "expireTime": "2026-12-20T00:00:00Z"],
+                provider: .kimi,
+                endpoint: "Kimi balance",
+                store: store
+            )
+            _ = ResponseSchemaWatch.confirmedJSONKeys(
+                in: ["amountUsedRatio": 0.2, "feature": "FEATURE_CODING", "unit": "UNIT_CREDIT"],
+                provider: .kimi,
+                endpoint: "Kimi balance",
+                store: store
+            )
+        }
+        let observed = collector.observedEndpoints(for: .kimi)
+        XCTAssertEqual(observed["Kimi balance"], ["amountUsedRatio", "expireTime", "feature", "unit"])
+    }
 }

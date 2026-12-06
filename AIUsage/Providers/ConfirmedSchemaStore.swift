@@ -6,10 +6,26 @@ import Observation
 enum SchemaChangePatch: Codable, Equatable, Hashable, Sendable {
     case addJSONKeys(endpoint: String, keys: [String])
     case relaxRequiredJSONKeys(endpoint: String, keys: [String])
+    case dropObservedJSONKeys(accountKey: String, endpoint: String, keys: [String], updatedPlanName: String?)
     case addProtobufTags(endpoint: String, tags: [Int])
     case relaxRequiredProtobufTags(endpoint: String, tags: [Int])
     case addEnumValue(endpoint: String, field: String, value: String)
     case acknowledgeNotice(endpoint: String, signature: String)
+}
+
+/// Per-account baseline of previously seen JSON keys and last observed plan name.
+struct ObservedAccountSchema: Codable, Equatable, Sendable {
+    var lastPlanName: String?
+    var endpoints: [String: [String]]
+
+    init(lastPlanName: String? = nil, endpoints: [String: [String]] = [:]) {
+        self.lastPlanName = lastPlanName
+        self.endpoints = endpoints
+    }
+
+    var isEmpty: Bool {
+        endpoints.values.allSatisfy(\.isEmpty)
+    }
 }
 
 /// User-accepted additions/relaxations layered over `ConfirmedSchemaCatalog`.
@@ -61,6 +77,7 @@ struct ProviderSchemaOverride: Codable, Equatable, Sendable {
 private struct PersistedConfirmedSchemasDocument: Codable {
     var schemaVersion: Int
     var providers: [String: ProviderSchemaOverride]
+    var observedAccounts: [String: [String: ObservedAccountSchema]]?
 }
 
 /// Observable change token so SwiftUI views drop acknowledged warnings immediately
@@ -95,20 +112,34 @@ final class ConfirmedSchemaStore: @unchecked Sendable {
 
     private let lock = NSLock()
     private let fileURL: URL?
+    private let missingStreakThreshold: Int
     private let observer: (@Sendable () -> Void)?
     private var overrides: [String: ProviderSchemaOverride]
+    private var observedAccounts: [String: [String: ObservedAccountSchema]]
+    private var missingStreaks: [String: Int] = [:]
 
-    init(fileURL: URL?, observer: (@Sendable () -> Void)? = nil) {
+    init(
+        fileURL: URL?,
+        missingStreakThreshold: Int = 2,
+        observer: (@Sendable () -> Void)? = nil
+    ) {
         self.fileURL = fileURL
+        self.missingStreakThreshold = max(1, missingStreakThreshold)
         self.observer = observer
-        self.overrides = Self.load(from: fileURL)
+        let loaded = Self.load(from: fileURL)
+        self.overrides = loaded.providers
+        self.observedAccounts = loaded.observedAccounts
     }
 
     func effectiveSchema(for provider: ProviderID, endpoint: String) -> EndpointConfirmedSchema {
-        let baseline = ConfirmedSchemaCatalog.baseline(for: provider).endpoints[endpoint] ?? EndpointConfirmedSchema()
-        let override = lock.withLock {
-            overrides[provider.rawValue]?.endpoints[endpoint]
+        lock.withLock {
+            effectiveSchemaLocked(for: provider, endpoint: endpoint)
         }
+    }
+
+    private func effectiveSchemaLocked(for provider: ProviderID, endpoint: String) -> EndpointConfirmedSchema {
+        let baseline = ConfirmedSchemaCatalog.baseline(for: provider).endpoints[endpoint] ?? EndpointConfirmedSchema()
+        let override = overrides[provider.rawValue]?.endpoints[endpoint]
         guard let override else { return baseline }
 
         let relaxedJSON = Set(override.relaxedRequiredJSONKeys)
@@ -123,11 +154,115 @@ final class ConfirmedSchemaStore: @unchecked Sendable {
             jsonKeys: Self.mergeUnique(baseline.jsonKeys, with: override.addedJSONKeys),
             jsonKeyPrefixes: baseline.jsonKeyPrefixes,
             requiredJSONKeys: baseline.requiredJSONKeys.filter { !relaxedJSON.contains($0) },
+            ephemeralJSONKeys: baseline.ephemeralJSONKeys,
             protobufTags: Self.mergeUnique(baseline.protobufTags, with: override.addedProtobufTags),
             requiredProtobufTags: baseline.requiredProtobufTags.filter { !relaxedProtobuf.contains($0) },
             enums: mergedEnums,
             acknowledgedNotices: Self.mergeUnique(baseline.acknowledgedNotices, with: override.acknowledgedNotices)
         )
+    }
+
+    /// Compares observed keys against the per-account baseline, tolerating ephemeral keys
+    /// and requiring `missingStreakThreshold` consecutive absences before warning.
+    func observe(
+        provider: ProviderID,
+        accountKey: String,
+        planName: String?,
+        endpoints: [String: Set<String>]
+    ) -> [ProviderDiagnosticWarning] {
+        guard !endpoints.isEmpty else { return [] }
+        return lock.withLock {
+            var providerAccounts = observedAccounts[provider.rawValue] ?? [:]
+            var account = providerAccounts[accountKey] ?? ObservedAccountSchema()
+            let previousPlan = account.lastPlanName
+            var warnings: [ProviderDiagnosticWarning] = []
+            var hasPendingMissing = false
+            var dirty = false
+
+            for endpoint in endpoints.keys.sorted() {
+                guard let rawKeys = endpoints[endpoint] else { continue }
+                let schema = effectiveSchemaLocked(for: provider, endpoint: endpoint)
+                let ephemeral = Set(schema.ephemeralJSONKeys)
+                let filteredActual = rawKeys.subtracting(ResponseSchemaWatch.noiseKeys).subtracting(ephemeral)
+
+                if let existingKeys = account.endpoints[endpoint] {
+                    let existingSet = Set(existingKeys)
+                    for presentKey in filteredActual {
+                        missingStreaks.removeValue(forKey: Self.streakKey(provider, accountKey, endpoint, presentKey))
+                    }
+
+                    let addedToAccount = filteredActual.subtracting(existingSet)
+                    if !addedToAccount.isEmpty {
+                        account.endpoints[endpoint] = Self.mergeUnique(existingKeys, with: Array(addedToAccount))
+                        dirty = true
+                    }
+
+                    let missingNow = existingSet
+                        .subtracting(filteredActual)
+                        .subtracting(ephemeral)
+                        .subtracting(ResponseSchemaWatch.noiseKeys)
+                    if !missingNow.isEmpty {
+                        hasPendingMissing = true
+                    }
+                    var confirmedMissing: [String] = []
+                    for key in missingNow.sorted() {
+                        let sKey = Self.streakKey(provider, accountKey, endpoint, key)
+                        let streak = (missingStreaks[sKey] ?? 0) + 1
+                        missingStreaks[sKey] = streak
+                        if streak >= missingStreakThreshold {
+                            confirmedMissing.append(key)
+                        }
+                    }
+
+                    if !confirmedMissing.isEmpty {
+                        let planChanged = previousPlan != planName && (previousPlan != nil || planName != nil)
+                        let summary: String
+                        let detail: String
+                        if planChanged {
+                            summary = confirmedMissing.count == 1
+                                ? "Plan changed — field missing in \(endpoint)"
+                                : "Plan changed — fields missing in \(endpoint)"
+                            detail = "\(previousPlan ?? "None") → \(planName ?? "None"): \(confirmedMissing.joined(separator: ", "))"
+                        } else {
+                            summary = confirmedMissing.count == 1
+                                ? "Previously seen field missing in \(endpoint)"
+                                : "Previously seen fields missing in \(endpoint)"
+                            detail = confirmedMissing.joined(separator: ", ")
+                        }
+                        warnings.append(ProviderDiagnosticWarning(
+                            id: "schema.observedRemoved.\(endpoint)",
+                            kind: .schemaRemoved,
+                            summary: summary,
+                            detail: detail,
+                            patch: .dropObservedJSONKeys(
+                                accountKey: accountKey,
+                                endpoint: endpoint,
+                                keys: confirmedMissing,
+                                updatedPlanName: planName
+                            )
+                        ))
+                    }
+                } else if !filteredActual.isEmpty {
+                    account.endpoints[endpoint] = filteredActual.sorted()
+                    dirty = true
+                }
+            }
+
+            if warnings.isEmpty && !hasPendingMissing && account.lastPlanName != planName {
+                account.lastPlanName = planName
+                dirty = true
+            } else if account.lastPlanName == nil && planName != nil && warnings.isEmpty && !hasPendingMissing {
+                account.lastPlanName = planName
+                dirty = true
+            }
+
+            if dirty {
+                providerAccounts[accountKey] = account
+                observedAccounts[provider.rawValue] = providerAccounts
+                persistLocked()
+            }
+            return warnings
+        }
     }
 
     func isConfirmed(_ warning: ProviderDiagnosticWarning, for provider: ProviderID) -> Bool {
@@ -147,6 +282,12 @@ final class ConfirmedSchemaStore: @unchecked Sendable {
             guard !keys.isEmpty else { return false }
             let required = Set(effectiveSchema(for: provider, endpoint: endpoint).requiredJSONKeys)
             return keys.allSatisfy { !required.contains($0) }
+        case let .dropObservedJSONKeys(accountKey, endpoint, keys, _):
+            guard !keys.isEmpty else { return false }
+            return lock.withLock {
+                let recorded = Set(observedAccounts[provider.rawValue]?[accountKey]?.endpoints[endpoint] ?? [])
+                return keys.allSatisfy { !recorded.contains($0) }
+            }
         case let .addProtobufTags(endpoint, tags):
             guard !tags.isEmpty else { return false }
             let known = Set(effectiveSchema(for: provider, endpoint: endpoint).protobufTags)
@@ -176,18 +317,36 @@ final class ConfirmedSchemaStore: @unchecked Sendable {
         guard !warnings.isEmpty else { return }
         lock.withLock {
             var providerOverride = overrides[provider.rawValue] ?? ProviderSchemaOverride()
+            var hasOverrideChange = false
             for warning in warnings {
                 let patch = warning.patch ?? .acknowledgeNotice(
                     endpoint: Self.fallbackNoticeEndpoint,
                     signature: warning.id
                 )
+                if case let .dropObservedJSONKeys(accountKey, endpoint, keys, updatedPlanName) = patch {
+                    var providerAccounts = observedAccounts[provider.rawValue] ?? [:]
+                    var account = providerAccounts[accountKey] ?? ObservedAccountSchema()
+                    let dropSet = Set(keys)
+                    let updated = (account.endpoints[endpoint] ?? []).filter { !dropSet.contains($0) }
+                    account.endpoints[endpoint] = updated
+                    account.lastPlanName = updatedPlanName
+                    providerAccounts[accountKey] = account
+                    observedAccounts[provider.rawValue] = providerAccounts
+                    for key in keys {
+                        missingStreaks.removeValue(forKey: Self.streakKey(provider, accountKey, endpoint, key))
+                    }
+                    continue
+                }
                 let endpoint = Self.endpoint(for: patch)
                 var endpointOverride = providerOverride.endpoints[endpoint] ?? EndpointSchemaOverride()
                 Self.apply(patch, to: &endpointOverride)
                 providerOverride.endpoints[endpoint] = endpointOverride
+                hasOverrideChange = true
             }
-            providerOverride.updatedAt = Date()
-            overrides[provider.rawValue] = providerOverride
+            if hasOverrideChange {
+                providerOverride.updatedAt = Date()
+                overrides[provider.rawValue] = providerOverride
+            }
             persistLocked()
         }
         observer?()
@@ -197,8 +356,13 @@ final class ConfirmedSchemaStore: @unchecked Sendable {
         lock.withLock {
             if let provider {
                 overrides.removeValue(forKey: provider.rawValue)
+                observedAccounts.removeValue(forKey: provider.rawValue)
+                let prefix = "\(provider.rawValue)|"
+                missingStreaks = missingStreaks.filter { !$0.key.hasPrefix(prefix) }
             } else {
                 overrides.removeAll()
+                observedAccounts.removeAll()
+                missingStreaks.removeAll()
             }
             persistLocked()
         }
@@ -211,10 +375,20 @@ final class ConfirmedSchemaStore: @unchecked Sendable {
         }
     }
 
+    private static func streakKey(
+        _ provider: ProviderID,
+        _ accountKey: String,
+        _ endpoint: String,
+        _ key: String
+    ) -> String {
+        "\(provider.rawValue)|\(accountKey)|\(endpoint)|\(key)"
+    }
+
     private static func endpoint(for patch: SchemaChangePatch) -> String {
         switch patch {
         case let .addJSONKeys(endpoint, _),
              let .relaxRequiredJSONKeys(endpoint, _),
+             let .dropObservedJSONKeys(_, endpoint, _, _),
              let .addProtobufTags(endpoint, _),
              let .relaxRequiredProtobufTags(endpoint, _),
              let .addEnumValue(endpoint, _, _),
@@ -229,6 +403,8 @@ final class ConfirmedSchemaStore: @unchecked Sendable {
             target.addedJSONKeys = mergeUnique(target.addedJSONKeys, with: keys)
         case let .relaxRequiredJSONKeys(_, keys):
             target.relaxedRequiredJSONKeys = mergeUnique(target.relaxedRequiredJSONKeys, with: keys)
+        case .dropObservedJSONKeys:
+            break
         case let .addProtobufTags(_, tags):
             target.addedProtobufTags = mergeUnique(target.addedProtobufTags, with: tags)
         case let .relaxRequiredProtobufTags(_, tags):
@@ -254,13 +430,21 @@ final class ConfirmedSchemaStore: @unchecked Sendable {
         do {
             let directory = fileURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let cleaned = overrides.filter { _, value in
+            let cleanedOverrides = overrides.filter { _, value in
                 value.endpoints.values.contains { !$0.isEmpty }
+            }
+            let cleanedObserved = observedAccounts.compactMapValues { accounts -> [String: ObservedAccountSchema]? in
+                let nonEmpty = accounts.filter { !$0.value.isEmpty }
+                return nonEmpty.isEmpty ? nil : nonEmpty
             }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             encoder.dateEncodingStrategy = .iso8601
-            let document = PersistedConfirmedSchemasDocument(schemaVersion: 1, providers: cleaned)
+            let document = PersistedConfirmedSchemasDocument(
+                schemaVersion: 1,
+                providers: cleanedOverrides,
+                observedAccounts: cleanedObserved.isEmpty ? nil : cleanedObserved
+            )
             let data = try encoder.encode(document)
             try data.write(to: fileURL, options: .atomic)
         } catch {
@@ -268,17 +452,20 @@ final class ConfirmedSchemaStore: @unchecked Sendable {
         }
     }
 
-    private static func load(from fileURL: URL?) -> [String: ProviderSchemaOverride] {
+    private static func load(from fileURL: URL?) -> (
+        providers: [String: ProviderSchemaOverride],
+        observedAccounts: [String: [String: ObservedAccountSchema]]
+    ) {
         guard let fileURL,
               FileManager.default.fileExists(atPath: fileURL.path),
               let data = try? Data(contentsOf: fileURL) else {
-            return [:]
+            return ([:], [:])
         }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         if let document = try? decoder.decode(PersistedConfirmedSchemasDocument.self, from: data) {
-            return document.providers
+            return (document.providers, document.observedAccounts ?? [:])
         }
-        return [:]
+        return ([:], [:])
     }
 }

@@ -7,6 +7,7 @@ struct EndpointConfirmedSchema: Codable, Equatable, Sendable {
     var jsonKeys: [String]
     var jsonKeyPrefixes: [String]
     var requiredJSONKeys: [String]
+    var ephemeralJSONKeys: [String]
     var protobufTags: [Int]
     var requiredProtobufTags: [Int]
     var enums: [String: [String]]
@@ -16,6 +17,7 @@ struct EndpointConfirmedSchema: Codable, Equatable, Sendable {
         jsonKeys: [String] = [],
         jsonKeyPrefixes: [String] = [],
         requiredJSONKeys: [String] = [],
+        ephemeralJSONKeys: [String] = [],
         protobufTags: [Int] = [],
         requiredProtobufTags: [Int] = [],
         enums: [String: [String]] = [:],
@@ -24,6 +26,7 @@ struct EndpointConfirmedSchema: Codable, Equatable, Sendable {
         self.jsonKeys = jsonKeys
         self.jsonKeyPrefixes = jsonKeyPrefixes
         self.requiredJSONKeys = requiredJSONKeys
+        self.ephemeralJSONKeys = ephemeralJSONKeys
         self.protobufTags = protobufTags
         self.requiredProtobufTags = requiredProtobufTags
         self.enums = enums
@@ -78,8 +81,8 @@ enum ConfirmedSchemaCatalog {
     private static let zai = ProviderConfirmedSchema(endpoints: [
         "Z.ai envelope": EndpointConfirmedSchema(jsonKeys: ["code", "msg", "success", "data"]),
         "Z.ai subscription": EndpointConfirmedSchema(jsonKeys: ["productId", "productName", "status", "inCurrentPeriod", "billingCycle", "nextRenewTime", "autoRenew", "valid"], enums: ["status": ["VALID"]]),
-        "Z.ai quota": EndpointConfirmedSchema(jsonKeys: ["level", "limits"]),
-        "Z.ai limit": EndpointConfirmedSchema(jsonKeys: ["type", "unit", "number", "usage", "currentValue", "remaining", "percentage", "nextResetTime", "usageDetails"], enums: ["type": ["TOKENS_LIMIT", "CREDIT_LIMIT", "TIME_LIMIT"]]),
+        "Z.ai quota": EndpointConfirmedSchema(jsonKeys: ["level", "limits"], requiredJSONKeys: ["limits"]),
+        "Z.ai limit": EndpointConfirmedSchema(jsonKeys: ["type", "unit", "number", "usage", "currentValue", "remaining", "percentage", "nextResetTime", "usageDetails"], requiredJSONKeys: ["type"], enums: ["type": ["TOKENS_LIMIT", "CREDIT_LIMIT", "TIME_LIMIT"]]),
         "Z.ai usage detail": EndpointConfirmedSchema(jsonKeys: ["modelCode", "displayName", "usage"]),
         "Z.ai account": EndpointConfirmedSchema(jsonKeys: ["acState", "acSubmitType", "acType", "allLabelValue", "availableBalance", "avatar", "balance", "betaTester", "channel", "countryCode", "createTime", "customerName", "customerNumber", "email", "enableStatus", "enableTwoFa", "giveAmount", "id", "isNewUser", "isUniversity", "lastRequestTime", "nickName", "openId", "organizations", "phoneNumber", "phoneOpenId", "rechargeAmount", "remittanceAccount", "securityEncryptFlag", "source", "unionId", "userType", "watermarkCode", "wechatNickName", "whetherChanges"]),
         "ZCode plan": EndpointConfirmedSchema(jsonKeys: ["plan_id", "user_plan_id", "name", "description", "priority", "status", "starts_at", "ends_at", "entitlements"], enums: ["status": ["active"]]),
@@ -131,14 +134,16 @@ enum ConfirmedSchemaCatalog {
                 "harbor_lantern", "iguana_necktie", "juniper_tide", "maple_sundial",
                 "nimbus_quill", "starry_waterfall", "tangelo", "wattle_ember"
             ],
-            jsonKeyPrefixes: ["seven_day_"]
+            jsonKeyPrefixes: ["seven_day_"],
+            ephemeralJSONKeys: ["promo_credits", "omelette_promotional", "amber_cistern_offer"]
         ),
         // Displayed: utilization_precise, utilization, resets_at. Confirmed-ignored: limit_dollars, remaining_dollars, used_dollars, locked_reason.
         "Claude window": EndpointConfirmedSchema(
             jsonKeys: [
                 "utilization", "utilization_precise", "resets_at", "limit_dollars",
                 "remaining_dollars", "used_dollars", "locked_reason"
-            ]
+            ],
+            ephemeralJSONKeys: ["locked_reason"]
         ),
         // Displayed: is_enabled, monthly_limit, used_credits, currency, decimal_places, spend_limit_reached.
         // Confirmed-ignored: utilization, credits_ever_enabled, credits_can_pay, daily, weekly, disabled_reason, user_disabled.
@@ -165,7 +170,8 @@ enum ConfirmedSchemaCatalog {
                 "eligible", "ineligible_reason", "grants", "at_limit",
                 "cooldown_until", "event_props", "exhausted", "next_grant_id",
                 "paused_held", "weekly_resets_at"
-            ]
+            ],
+            ephemeralJSONKeys: ["cooldown_until", "next_grant_id", "ineligible_reason"]
         ),
         // Displayed: id, resets_left, ends_at, usable_now.
         // Confirmed-ignored: resets_total, starts_at, use_requires_limit, unavailable_reason, label, type, arm, blocking, clears, gives_back_weekly, paused, percent_used.
@@ -187,7 +193,8 @@ enum ConfirmedSchemaCatalog {
         ),
         // Displayed: key, display_name, percent. Confirmed-ignored: percent_of_limit.
         "Claude breakdown row": EndpointConfirmedSchema(
-            jsonKeys: ["key", "display_name", "percent", "percent_of_limit"]
+            jsonKeys: ["key", "display_name", "percent", "percent_of_limit"],
+            requiredJSONKeys: ["key", "percent"]
         )
     ])
 
@@ -202,6 +209,7 @@ enum ConfirmedSchemaCatalog {
                 "rate_limit_reached_type", "spend_control", "email",
                 "account_id", "user_id", "promo", "model_usage"
             ],
+            ephemeralJSONKeys: ["promo", "rate_limit_reached_type"],
             enums: [
                 "plan_type": [
                     "free", "plus", "pro", "prolite", "promax", "team",
@@ -215,7 +223,8 @@ enum ConfirmedSchemaCatalog {
         ),
         // Displayed: limit_window_seconds, reset_after_seconds, reset_at, used_percent.
         "Codex window": EndpointConfirmedSchema(
-            jsonKeys: ["limit_window_seconds", "reset_after_seconds", "reset_at", "used_percent"]
+            jsonKeys: ["limit_window_seconds", "reset_after_seconds", "reset_at", "used_percent"],
+            requiredJSONKeys: ["used_percent"]
         ),
         // Displayed: has_credits, unlimited, balance.
         // Confirmed-ignored: overage_limit_reached, approx_local_messages, approx_cloud_messages.
@@ -298,7 +307,8 @@ enum ConfirmedSchemaCatalog {
         ),
         // Displayed: usedCents, budgetCents, periodStart, resetsAt. Confirmed-ignored: resetCounter.
         "X Subscription weeklyIncludedUsage": EndpointConfirmedSchema(
-            jsonKeys: ["usedCents", "budgetCents", "resetCounter", "periodStart", "resetsAt"]
+            jsonKeys: ["usedCents", "budgetCents", "resetCounter", "periodStart", "resetsAt"],
+            requiredJSONKeys: ["usedCents", "budgetCents"]
         ),
         // Displayed: usedCents, limitCents, additionalUsageOff, periodStart, resetsAt. Confirmed-ignored: creditsUsedCents.
         "X Subscription monthlyUsage": EndpointConfirmedSchema(
@@ -314,6 +324,9 @@ enum ConfirmedSchemaCatalog {
                 "additionalUsageLimit", "hasAvailableUsage", "hasNonZeroIncludedLimit",
                 "onDemandSettings", "planStanding", "unifiedBillingUrl", "unifiedUpsellButtons",
                 "upgradeOption", "upgradeRecommendation", "upgradeRecommendations", "wouldRefuseSend"
+            ],
+            ephemeralJSONKeys: [
+                "upgradeOption", "upgradeRecommendation", "upgradeRecommendations", "unifiedUpsellButtons"
             ]
         )
     ])
@@ -419,7 +432,8 @@ enum ConfirmedSchemaCatalog {
         ),
         // Displayed: available, total, used.
         "Adobe quota": EndpointConfirmedSchema(
-            jsonKeys: ["available", "total", "used"]
+            jsonKeys: ["available", "total", "used"],
+            requiredJSONKeys: ["total"]
         )
     ])
 
@@ -460,7 +474,9 @@ enum ConfirmedSchemaCatalog {
             jsonKeys: [
                 "amountUsedRatio", "domain", "expireTime", "resetTime",
                 "feature", "id", "type", "unit", "upcomingExpiration"
-            ]
+            ],
+            requiredJSONKeys: ["amountUsedRatio", "feature"],
+            ephemeralJSONKeys: ["upcomingExpiration"]
         ),
         // Displayed: usages (paid Kimi Code). Confirmed-ignored: totalQuota (free account default 100/100 stub).
         "Kimi GetUsages": EndpointConfirmedSchema(

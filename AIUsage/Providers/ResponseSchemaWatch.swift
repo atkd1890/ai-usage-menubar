@@ -39,7 +39,7 @@ struct ProviderDiagnosticWarning: Equatable, Sendable, Identifiable {
 }
 
 enum ResponseSchemaWatch {
-    private static let noiseKeys: Set<String> = [
+    static let noiseKeys: Set<String> = [
         "request_id", "requestId", "trace_id", "traceId",
         "server_time", "serverTime", "__typename",
         "base_resp", "statusInfo", "success", "code", "message", "msg"
@@ -173,6 +173,7 @@ enum ResponseSchemaWatch {
         requirePresent: Bool = true,
         store: ConfirmedSchemaStore = .shared
     ) -> [ProviderDiagnosticWarning] {
+        SchemaObservationContext.current?.record(provider: provider, endpoint: endpoint, keys: object.keys)
         let schema = store.effectiveSchema(for: provider, endpoint: endpoint)
         return jsonKeys(
             in: object,
@@ -486,4 +487,30 @@ enum ResponseSchemaWatch {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return String(stripped.prefix(maxLength))
     }
+}
+
+/// Collects the union of JSON keys observed per `(provider, endpoint)` during a single fetch.
+final class SchemaObservationCollector: @unchecked Sendable {
+    private let lock = NSLock()
+    private var observed: [ProviderID: [String: Set<String>]] = [:]
+
+    func record(provider: ProviderID, endpoint: String, keys: some Sequence<String>) {
+        lock.withLock {
+            var endpoints = observed[provider] ?? [:]
+            var set = endpoints[endpoint] ?? []
+            set.formUnion(keys)
+            endpoints[endpoint] = set
+            observed[provider] = endpoints
+        }
+    }
+
+    func observedEndpoints(for provider: ProviderID) -> [String: Set<String>] {
+        lock.withLock {
+            observed[provider] ?? [:]
+        }
+    }
+}
+
+enum SchemaObservationContext {
+    @TaskLocal static var current: SchemaObservationCollector?
 }

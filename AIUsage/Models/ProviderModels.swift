@@ -951,7 +951,7 @@ struct ProviderSnapshot: Equatable, Sendable {
     let additionalUsageResetsAt: Date?
     let usageBreakdown: ConsumptionBreakdown?
     let quotaSections: [ProviderQuotaSection]
-    let diagnosticWarnings: [ProviderDiagnosticWarning]
+    var diagnosticWarnings: [ProviderDiagnosticWarning]
 
     var identityEmail: String? {
         accountEmail ?? ([ProviderID.gemini, .antigravity].contains(provider) ? AccountEmail.validated(accountLabel) : nil)

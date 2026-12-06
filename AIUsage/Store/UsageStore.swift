@@ -264,10 +264,29 @@ final class UsageStore {
     }
 
     private static func fetchResult(for provider: any UsageProvider) async -> FetchResult {
+        let collector = SchemaObservationCollector()
         do {
+            var snapshot = try await SchemaObservationContext.$current.withValue(collector) {
+                try await provider.fetch()
+            }
+            let observed = collector.observedEndpoints(for: snapshot.provider)
+            if !observed.isEmpty {
+                let accountKey = snapshot.accountLabel ?? snapshot.credentialSource ?? "default"
+                let observedWarnings = ConfirmedSchemaStore.shared.observe(
+                    provider: snapshot.provider,
+                    accountKey: accountKey,
+                    planName: snapshot.planName,
+                    endpoints: observed
+                )
+                if !observedWarnings.isEmpty {
+                    snapshot.diagnosticWarnings = ResponseSchemaWatch.deduplicated(
+                        snapshot.diagnosticWarnings + observedWarnings
+                    )
+                }
+            }
             return FetchResult(
                 provider: provider.id,
-                result: .success(try await provider.fetch())
+                result: .success(snapshot)
             )
         } catch let failure as ProviderFailure {
             return FetchResult(
