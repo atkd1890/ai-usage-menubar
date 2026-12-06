@@ -1192,12 +1192,21 @@ struct ProviderState: Equatable, Sendable {
     var failure: ProviderFailure?
     var isRefreshing = false
     var isToolInstalled: Bool?
+    var prefersXSubscriptionBranding = false
 
-    var isStale: Bool { snapshot != nil && failure != nil }
+    var isXSubscription: Bool {
+        snapshot?.xSubscription != nil || (provider == .cursor && prefersXSubscriptionBranding)
+    }
+
+    var displayName: String {
+        snapshot?.displayName ?? (isXSubscription ? "Grok" : provider.displayName)
+    }
 
     var isVisibleInDashboard: Bool {
         isToolInstalled != false
     }
+
+    var isStale: Bool { snapshot != nil && failure != nil }
 }
 
 enum MenuBarSelection: String, CaseIterable, Identifiable, Sendable {

@@ -43,6 +43,9 @@ struct MenuBarProviderReadings: Equatable, Identifiable, Sendable {
 @MainActor
 @Observable
 final class UsageStore {
+    private static let cursorGrokBrandingKey = "cursorPrefersGrokBranding.v1"
+    private static let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+
     var alertController: UsageAlertController?
     let analytics: TokenAnalytics
     let history: UsageHistory
@@ -77,8 +80,13 @@ final class UsageStore {
         self.availabilityChecker = availabilityChecker
         self.refreshInterval = refreshInterval
         self.trackedProviderIDs = trackedProviderIDs
+        let preferGrokBranding = !Self.isRunningTests && UserDefaults.standard.bool(forKey: Self.cursorGrokBrandingKey)
         states = Dictionary(uniqueKeysWithValues: ProviderID.allCases.map {
-            ($0, ProviderState(provider: $0))
+            var state = ProviderState(provider: $0)
+            if $0 == .cursor {
+                state.prefersXSubscriptionBranding = preferGrokBranding
+            }
+            return ($0, state)
         })
     }
 
@@ -397,7 +405,7 @@ final class UsageStore {
                 provider: configuration.provider,
                 selectedMetrics: configuration.metrics,
                 readings: readings,
-                isXSubscription: states[configuration.provider]?.snapshot?.xSubscription != nil
+                isXSubscription: states[configuration.provider]?.isXSubscription == true
             )
         }
     }
@@ -438,6 +446,13 @@ final class UsageStore {
             switch fetchResult.result {
             case .success(let snapshot):
                 state.snapshot = snapshot
+                if fetchResult.provider == .cursor {
+                    let isUnified = snapshot.xSubscription != nil
+                    state.prefersXSubscriptionBranding = isUnified
+                    if !Self.isRunningTests {
+                        UserDefaults.standard.set(isUnified, forKey: Self.cursorGrokBrandingKey)
+                    }
+                }
                 history.record(snapshot)
                 alertController?.receive(snapshot)
                 state.failure = nil

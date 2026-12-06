@@ -35,7 +35,7 @@ struct UsageDashboardView: View {
     }
     private var planProviders: [ProviderID] { sidebarProviders.filter { selectedProviders.contains($0) } }
     private func name(_ provider: ProviderID) -> String {
-        store.states[provider]?.snapshot?.displayName ?? provider.displayName
+        store.states[provider]?.displayName ?? provider.displayName
     }
     private func leafName(_ provider: ProviderID) -> String { provider == .gemini ? "Gemini" : provider == .antigravity ? "Antigravity" : name(provider) }
     private var title: String { selected.map(name) ?? "Overview" }

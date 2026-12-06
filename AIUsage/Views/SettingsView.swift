@@ -325,7 +325,7 @@ private struct ProviderSettingsRow: View {
     var connectionStates: [ProviderState]? = nil
     @State private var loginRevision = 0
 
-    private var displayName: String { displayNameOverride ?? state?.snapshot?.displayName ?? descriptor.displayName }
+    private var displayName: String { displayNameOverride ?? state?.displayName ?? descriptor.displayName }
     private func isSelected(_ item: MenuBarItemID) -> Bool {
         selectedMetricItems?.contains(item) ?? selectedMetrics.contains(item.metric)
     }
@@ -352,7 +352,7 @@ private struct ProviderSettingsRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             HStack(spacing: 8) {
-                if state?.snapshot?.xSubscription != nil {
+                if state?.isXSubscription == true {
                     Text("𝕏").font(.title2).frame(width: 22, height: 22)
                 } else {
                     ProviderIcon(provider: descriptor.id, size: 22)

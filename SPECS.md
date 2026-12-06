@@ -305,7 +305,7 @@ Coverage above describes implemented data families and sources, not exhaustive l
 | `quota-history.json`, `quota-limit-hits.json` | `UsageHistory` | Hourly quota samples and limit hits, 13 months, keyed by source + account identity |
 | `token-history.json`, `token-file-cache.json` | `TokenAnalytics` | Token counts parsed from local `~/.codex/sessions`, `~/.codex/archived_sessions`, `~/.claude/projects` JSONL (metadata only, no message text) |
 | `confirmed-schemas.json` | `ConfirmedSchemaStore` | User-approved schema changes |
-| `kimi-auth.json`, `qwen-auth.json`, `minimax-auth.json`, `qoder-auth.json` | provider session stores | Rotated tokens for that provider, bound to a fingerprint of the source credential; dropped when the source changes or refresh is rejected |
+| `cursor-auth.json`, `kimi-auth.json`, `qwen-auth.json`, `minimax-auth.json`, `qoder-auth.json` | provider session stores | Rotated tokens for that provider, bound to a fingerprint of the source credential; dropped when the source changes or refresh is rejected |
 
 Never change an existing key/raw value (`ProviderID`, `QuotaKind`, `MenuBarMetricID`, defaults keys) — saved preferences and history depend on them. Add new versioned keys instead.
 

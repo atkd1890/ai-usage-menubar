@@ -18,16 +18,20 @@ struct CursorUsageClient: Sendable {
         self.http = http
     }
 
-    func refresh(_ refreshToken: String) async throws -> HTTPResponse {
+    func refresh(_ refreshToken: String, dpopProof: String? = nil) async throws -> HTTPResponse {
         let body = try JSONSerialization.data(withJSONObject: [
             "grant_type": "refresh_token",
             "client_id": Self.clientID,
             "refresh_token": refreshToken
         ])
+        var headers = ["Content-Type": "application/json"]
+        if let dpopProof {
+            headers["DPoP"] = dpopProof
+        }
         return try await http.send(HTTPRequest(
             method: .post,
             url: Self.refreshURL,
-            headers: ["Content-Type": "application/json"],
+            headers: headers,
             body: body
         ))
     }

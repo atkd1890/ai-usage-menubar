@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 @testable import AIUsage
 
@@ -61,29 +62,181 @@ final class CursorSafeStorageTests: XCTestCase {
         }
     }
 
-    func testRefreshSavesEncryptedTokenAndUsesPlaintextOnlyForHTTP() async throws {
+    func testRefreshPersistsRotatedTokenInSessionStoreWithoutWritingSourceDB() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let sessionURL = dir.appendingPathComponent("cursor-auth.json")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
         let token = "header.eyJleHAiOjQxMDI0NDQ4MDB9.signature"
+        let validRefreshed = "header.eyJleHAiOjQxMDI0NDQ5MDB9.signature"
         let encrypted = try CursorTokenCodec.encode(token, password: password)
         let db = CursorTestSQLite(access: encrypted, refresh: fixture)
         let http = MockHTTPClient([
             httpResponse(401),
-            httpResponse(json: "{\"access_token\":\"refreshed-token\"}"),
+            httpResponse(json: "{\"access_token\":\"\(validRefreshed)\",\"refresh_token\":\"rotated-refresh\"}"),
             httpResponse(json: "{\"enabled\":true,\"planUsage\":{\"totalPercentUsed\":25}}"),
+            httpResponse(json: "{\"planInfo\":{\"planName\":\"Pro\"}}"),
+            httpResponse(json: "{\"enabled\":true,\"planUsage\":{\"totalPercentUsed\":30}}"),
             httpResponse(json: "{\"planInfo\":{\"planName\":\"Pro\"}}")
         ])
-        let provider = CursorProvider(authStore: CursorAuthStore(sqlite: db, keychain: keychain()), client: CursorUsageClient(http: http))
+        let sessionStore = CursorSessionStore(fileURL: sessionURL)
+        let provider = CursorProvider(
+            authStore: CursorAuthStore(sqlite: db, keychain: keychain()),
+            client: CursorUsageClient(http: http),
+            sessionStore: sessionStore
+        )
         let result = try await provider.fetch()
         XCTAssertEqual(result.windows.first?.usedPercent, 25)
+        XCTAssertTrue(db.writes.isEmpty)
+
+        // New provider instance reloads the rotated access token from CursorSessionStore without re-refreshing.
+        let reloadedProvider = CursorProvider(
+            authStore: CursorAuthStore(sqlite: db, keychain: keychain()),
+            client: CursorUsageClient(http: http),
+            sessionStore: CursorSessionStore(fileURL: sessionURL)
+        )
+        let second = try await reloadedProvider.fetch()
+        XCTAssertEqual(second.windows.first?.usedPercent, 30)
+
         let requests = await http.capturedRequests()
         XCTAssertEqual(requests[0].headers["Authorization"], "Bearer " + token)
         let body = try XCTUnwrap(requests[1].body)
         let refresh = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
         XCTAssertEqual(refresh["refresh_token"], "fake-access-token")
-        XCTAssertEqual(requests[2].headers["Authorization"], "Bearer refreshed-token")
-        let expected = try CursorTokenCodec.encode("refreshed-token", password: password)
-        XCTAssertEqual(db.writes.count, 1)
-        XCTAssertTrue(db.writes[0].contains(expected))
-        XCTAssertFalse(db.writes[0].contains("refreshed-token"))
+        XCTAssertEqual(requests[2].headers["Authorization"], "Bearer \(validRefreshed)")
+        XCTAssertEqual(requests.filter { $0.url.absoluteString.contains("oauth/token") }.count, 1)
+    }
+
+    func testDpopKeyDecodeSignsES256ProofAndRetriesClockSkewForSessionRefreshToken() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let sessionURL = dir.appendingPathComponent("cursor-auth.json")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let privateKey = P256.Signing.PrivateKey()
+        let rawX963 = privateKey.publicKey.x963Representation // 0x04 || x (32) || y (32)
+        let xB64 = rawX963[1..<33].base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        let yB64 = rawX963[33..<65].base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        let dB64 = privateKey.rawRepresentation.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+
+        let dpopJSON = try JSONSerialization.data(withJSONObject: [
+            "kind": "webcrypto-p256",
+            "v": 1,
+            "publicJwk": ["kty": "EC", "crv": "P-256", "x": xB64, "y": yB64],
+            "privateKeyD": dB64
+        ])
+        let encryptedBytes = try ChromiumSafeStorageCodec.encrypt(dpopJSON, password: password)
+        let bufferString = String(decoding: try JSONSerialization.data(withJSONObject: [
+            "type": "Buffer",
+            "data": encryptedBytes.map { Int($0) }
+        ]), as: UTF8.self)
+
+        let expiredToken = "header.eyJleHAiOjEwfQ.signature"
+        let refreshedToken = "header.eyJleHAiOjQxMDI0NDk5MDB9.signature"
+        let db = CursorTestSQLite(
+            access: try CursorTokenCodec.encode(expiredToken, password: password),
+            refresh: try CursorTokenCodec.encode("session_rt_test_token", password: password),
+            dpop: bufferString
+        )
+        let http = MockHTTPClient([
+            HTTPResponse(
+                statusCode: 401,
+                headers: ["Date": "Sun, 06 Dec 2026 09:00:00 GMT"],
+                body: Data(#"{"error":"invalid_dpop_proof"}"#.utf8)
+            ),
+            httpResponse(json: "{\"access_token\":\"\(refreshedToken)\",\"refresh_token\":\"session_rt_rotated\",\"token_type\":\"DPoP\"}"),
+            httpResponse(json: "{\"enabled\":true,\"planUsage\":{\"totalPercentUsed\":42}}"),
+            httpResponse(json: "{\"planInfo\":{\"planName\":\"Pro\"}}")
+        ])
+
+        let localDate = Date(timeIntervalSince1970: 1_796_544_000) // ~1 hour off from 2026-12-06T09:00:00Z
+        let provider = CursorProvider(
+            authStore: CursorAuthStore(sqlite: db, keychain: keychain()),
+            client: CursorUsageClient(http: http),
+            dateProvider: FixedDateProvider(value: localDate),
+            sessionStore: CursorSessionStore(fileURL: sessionURL)
+        )
+        let result = try await provider.fetch()
+        XCTAssertEqual(result.windows.first?.usedPercent, 42)
+
+        let requests = await http.capturedRequests()
+        let refreshRequests = requests.filter { $0.url.absoluteString.contains("oauth/token") }
+        XCTAssertEqual(refreshRequests.count, 2)
+        let proof = try XCTUnwrap(refreshRequests[1].headers["DPoP"])
+        let parts = proof.split(separator: ".")
+        XCTAssertEqual(parts.count, 3)
+        let sigData = try XCTUnwrap(ProviderParsing.base64URLData(String(parts[2])))
+        let signature = try P256.Signing.ECDSASignature(rawRepresentation: sigData)
+        XCTAssertTrue(privateKey.publicKey.isValidSignature(signature, for: Data("\(parts[0]).\(parts[1])".utf8)))
+
+        let saved = CursorSessionStore(fileURL: sessionURL).load(for: "desktop")
+        XCTAssertEqual(saved?.accessToken, refreshedToken)
+        XCTAssertEqual(saved?.refreshToken, "session_rt_rotated")
+    }
+
+    func testRateLimitedRefreshPreservesPersistedSession() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let sessionURL = dir.appendingPathComponent("cursor-auth.json")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let expiredToken = "header.eyJleHAiOjEwfQ.signature"
+        let db = CursorTestSQLite(
+            access: try CursorTokenCodec.encode(expiredToken, password: password),
+            refresh: fixture
+        )
+        let store = CursorSessionStore(fileURL: sessionURL)
+        let auth = try XCTUnwrap(CursorAuthStore(sqlite: db, keychain: keychain()).load())
+        let seedSeed = "desktop\0\(auth.accessToken ?? "")\0\(auth.refreshToken ?? "")"
+        let seedData = Data(SHA256.hash(data: Data(seedSeed.utf8))).map { String(format: "%02x", $0) }.joined()
+        store.save(
+            CursorPersistedSession(seedFingerprint: seedData, accessToken: expiredToken, refreshToken: "rotated-rt", updatedAt: Date()),
+            for: "desktop"
+        )
+
+        let provider = CursorProvider(
+            authStore: CursorAuthStore(sqlite: db, keychain: keychain()),
+            client: CursorUsageClient(http: MockHTTPClient([httpResponse(429)])),
+            sessionStore: store
+        )
+        do {
+            _ = try await provider.fetch()
+            XCTFail("Expected rateLimited error")
+        } catch let failure as ProviderFailure {
+            XCTAssertEqual(failure.kind, .rateLimited)
+        }
+        XCTAssertNotNil(store.load(for: "desktop"))
+    }
+
+    @MainActor
+    func testUsageStorePreservesGrokBrandingAfterAuthenticationFailure() async {
+        let provider = SequenceCursorProvider(results: [
+            .success(ProviderSnapshot(
+                provider: .cursor,
+                planName: "X Premium+",
+                windows: [QuotaWindow(kind: .weekly, usedPercent: 12, resetsAt: nil)],
+                fetchedAt: Date(),
+                xSubscription: XSubscriptionUsage(products: [], prepaidDollars: nil, additionalUsageResetsAt: nil, additionalUsageEnabled: nil, additionalUsageUnavailable: false)
+            )),
+            .failure(ProviderFailure(.authentication, "Grok Build session expired. Sign in again."))
+        ])
+        let store = UsageStore(
+            providers: [provider],
+            history: UsageHistory(file: nil),
+            analytics: TokenAnalytics(enabled: false),
+            availabilityChecker: FixedProviderAvailabilityChecker(installed: [.cursor]),
+            trackedProviderIDs: [.cursor]
+        )
+        await store.refresh()
+        XCTAssertEqual(store.states[.cursor]?.isXSubscription, true)
+        XCTAssertEqual(store.states[.cursor]?.displayName, "Grok")
+
+        await store.refresh()
+        XCTAssertNil(store.states[.cursor]?.snapshot)
+        XCTAssertEqual(store.states[.cursor]?.failure?.kind, .authentication)
+        XCTAssertEqual(store.states[.cursor]?.isXSubscription, true)
+        XCTAssertEqual(store.states[.cursor]?.displayName, "Grok")
     }
 
     func testCLIRefreshKeepsTokenInMemoryWithoutWritingKeychain() async throws {
@@ -184,17 +337,20 @@ final class CursorSafeStorageTests: XCTestCase {
 private final class CursorTestSQLite: SQLiteValueReading, @unchecked Sendable {
     let access: String?
     let refresh: String?
+    let dpop: String?
     private let lock = NSLock()
     private var statements: [String] = []
     var writes: [String] { lock.withLock { statements } }
 
-    init(access: String? = nil, refresh: String? = nil) {
+    init(access: String? = nil, refresh: String? = nil, dpop: String? = nil) {
         self.access = access
         self.refresh = refresh
+        self.dpop = dpop
     }
     func queryValue(path: String, sql: String) throws -> String? {
         if sql.contains(CursorAuthStore.accessTokenKey) { return access }
         if sql.contains(CursorAuthStore.refreshTokenKey) { return refresh }
+        if sql.contains(CursorAuthStore.dpopKeyKey) { return dpop }
         return nil
     }
     func execute(path: String, sql: String) throws {
@@ -244,5 +400,19 @@ private final class WriteRejectingCursorKeychain: KeychainAccessing, @unchecked 
 
     func writeGenericPasswordForCurrentUser(service: String, value: String) throws {
         throw KeychainError.writeFailed
+    }
+}
+
+private actor SequenceCursorProvider: UsageProvider {
+    nonisolated let id: ProviderID = .cursor
+    private var results: [Result<ProviderSnapshot, Error>]
+
+    init(results: [Result<ProviderSnapshot, Error>]) {
+        self.results = results
+    }
+
+    func fetch() async throws -> ProviderSnapshot {
+        let next = results.isEmpty ? .failure(ProviderFailure(.authentication, "empty")) : results.removeFirst()
+        return try next.get()
     }
 }

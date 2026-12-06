@@ -194,7 +194,7 @@ struct ProviderSectionView: View {
 
     private var providerHeader: some View {
         HStack(spacing: 9) {
-            if state.snapshot?.xSubscription != nil {
+            if state.isXSubscription {
                 Text("𝕏").font(.title3).frame(width: 18, height: 18)
             } else {
                 ProviderIcon(provider: state.provider, size: 18)
@@ -203,7 +203,7 @@ struct ProviderSectionView: View {
             }
 
             ProviderDisclosureTitle(
-                title: state.snapshot?.displayName ?? state.provider.displayName,
+                title: state.displayName,
                 isExpanded: Binding(get: { showsDetails }, set: { value in
                     if let onToggle { onToggle() } else { isExpanded = value }
                 }),
@@ -1523,7 +1523,7 @@ struct ProviderWarningPresentation: Equatable {
         entries.append(contentsOf: activeWarnings.map(Entry.diagnostic))
         guard !entries.isEmpty else { return nil }
 
-        let providerName = state.snapshot?.displayName ?? state.provider.displayName
+        let providerName = state.displayName
         let hasStaleFailure = staleFailure != nil
         let hasDiagnosticWarnings = !activeWarnings.isEmpty
 

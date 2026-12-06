@@ -1,12 +1,17 @@
+import CryptoKit
 import Foundation
 
 private struct CursorRefreshResponse: Decodable {
-    let accessToken: String
+    let accessToken: String?
+    let refreshToken: String?
     let shouldLogout: Bool?
+    let error: String?
 
     enum CodingKeys: String, CodingKey {
         case accessToken = "access_token"
+        case refreshToken = "refresh_token"
         case shouldLogout
+        case error
     }
 }
 
@@ -17,23 +22,27 @@ actor CursorProvider: UsageProvider {
     private let client: CursorUsageClient
     private let dateProvider: DateProviding
     private let identity: AccountIdentityClient?
+    private let sessionStore: CursorSessionStore
     private let identityCache = AccountIdentityCache(provider: .cursor, source: "desktop")
     /// An access token renewed with the Cursor CLI's refresh token. It is
     /// kept in memory only, for as long as that refresh token is the stored
     /// one, so the CLI's Keychain items are never written and the token is
     /// not renewed again on every refresh.
     private var renewedCLIToken: (accessToken: String, refreshToken: String)?
+    private var refreshTasks: [String: Task<CursorPersistedSession, Error>] = [:]
 
     init(
         authStore: CursorAuthStore = CursorAuthStore(),
         client: CursorUsageClient = CursorUsageClient(),
         dateProvider: DateProviding = SystemDateProvider(),
-        identity: AccountIdentityClient? = nil
+        identity: AccountIdentityClient? = nil,
+        sessionStore: CursorSessionStore = .shared
     ) {
         self.authStore = authStore
         self.client = client
         self.dateProvider = dateProvider
         self.identity = identity
+        self.sessionStore = sessionStore
     }
 
     func fetch() async throws -> ProviderSnapshot {
@@ -43,14 +52,39 @@ actor CursorProvider: UsageProvider {
                 "Not logged in. Sign in through Grok Build."
             )
         }
+        let sourceKey = auth.source == .keychain ? "cli" : "desktop"
+        let seedFingerprint = Self.fingerprint(sourceKey: sourceKey, auth: auth)
+        var effectiveRefreshToken = auth.refreshToken
+
+        if let persisted = sessionStore.load(for: sourceKey) {
+            if persisted.seedFingerprint == seedFingerprint {
+                auth.accessToken = persisted.accessToken
+                if let rotatedRefresh = persisted.refreshToken, !rotatedRefresh.isEmpty {
+                    effectiveRefreshToken = rotatedRefresh
+                }
+            } else {
+                sessionStore.remove(for: sourceKey)
+            }
+        }
+
         if auth.source == .keychain,
            authStore.needsRefresh(auth.accessToken),
            let renewed = renewedCLIToken,
-           renewed.refreshToken == auth.refreshToken {
+           renewed.refreshToken == effectiveRefreshToken {
             auth.accessToken = renewed.accessToken
         }
         if authStore.needsRefresh(auth.accessToken) {
-            try await refresh(&auth)
+            let refreshed = try await refresh(
+                source: auth.source,
+                refreshToken: effectiveRefreshToken,
+                dpopKey: auth.dpopKey,
+                seedFingerprint: seedFingerprint,
+                sourceKey: sourceKey
+            )
+            auth.accessToken = refreshed.accessToken
+            if let rotated = refreshed.refreshToken, !rotated.isEmpty {
+                effectiveRefreshToken = rotated
+            }
         }
         guard var token = auth.accessToken else {
             throw Self.expiredSession(auth.source)
@@ -58,17 +92,24 @@ actor CursorProvider: UsageProvider {
 
         var usage = try await requestUsage(token)
         if usage.statusCode == 401 || usage.statusCode == 403 {
-            try await refresh(&auth)
-            guard let refreshed = auth.accessToken else {
-                throw Self.expiredSession(auth.source)
+            let refreshed = try await refresh(
+                source: auth.source,
+                refreshToken: effectiveRefreshToken,
+                dpopKey: auth.dpopKey,
+                seedFingerprint: seedFingerprint,
+                sourceKey: sourceKey
+            )
+            token = refreshed.accessToken
+            if let rotated = refreshed.refreshToken, !rotated.isEmpty {
+                effectiveRefreshToken = rotated
             }
-            token = refreshed
             usage = try await requestUsage(token)
         }
         if usage.statusCode == 401 || usage.statusCode == 403 {
             if auth.source == .keychain {
                 renewedCLIToken = nil
             }
+            sessionStore.remove(for: sourceKey)
             throw Self.expiredSession(auth.source)
         }
         if usage.statusCode == 429 {
@@ -139,50 +180,120 @@ actor CursorProvider: UsageProvider {
         }
     }
 
-    private func refresh(_ auth: inout CursorAuthState) async throws {
-        guard let refreshToken = auth.refreshToken else {
-            if auth.source == .keychain {
+    private func refresh(
+        source: CursorAuthState.Source,
+        refreshToken: String?,
+        dpopKey: CursorDpopKey?,
+        seedFingerprint: String,
+        sourceKey: String
+    ) async throws -> CursorPersistedSession {
+        guard let refreshToken, !refreshToken.isEmpty else {
+            if source == .keychain {
                 renewedCLIToken = nil
             }
-            throw Self.expiredSession(auth.source)
+            throw Self.expiredSession(source)
         }
-        let response: HTTPResponse
-        do {
-            response = try await client.refresh(refreshToken)
-        } catch {
-            throw ProviderFailure(
-                .transient,
-                "Grok Build could not refresh its session."
-            )
+        if let existing = refreshTasks[seedFingerprint] {
+            return try await existing.value
         }
-        guard (200..<300).contains(response.statusCode),
-              let decoded = try? JSONDecoder().decode(
-                CursorRefreshResponse.self,
-                from: response.body
-              ),
-              decoded.shouldLogout != true,
-              !decoded.accessToken.isEmpty else {
-            if auth.source == .keychain {
-                renewedCLIToken = nil
+
+        let client = self.client
+        let dateProvider = self.dateProvider
+        let sessionStore = self.sessionStore
+
+        let task = Task<CursorPersistedSession, Error> {
+            if refreshToken.hasPrefix("session_rt_"), dpopKey == nil {
+                throw Self.expiredSession(source)
             }
-            throw Self.expiredSession(auth.source)
-        }
-        switch auth.source {
-        case .sqlite, .sqliteEncrypted:
-            do {
-                try authStore.saveAccessToken(
-                    decoded.accessToken,
-                    source: auth.source
+            let requestRefresh: @Sendable (Date) async throws -> HTTPResponse = { now in
+                let proof = try dpopKey?.signProof(
+                    method: "POST",
+                    url: CursorUsageClient.refreshURL,
+                    now: now
                 )
-            } catch {
+                do {
+                    return try await client.refresh(refreshToken, dpopProof: proof)
+                } catch {
+                    throw ProviderFailure(.transient, "Grok Build could not refresh its session.")
+                }
+            }
+
+            let initialNow = dateProvider.now()
+            var response = try await requestRefresh(initialNow)
+            var decoded = try? JSONDecoder().decode(CursorRefreshResponse.self, from: response.body)
+
+            if response.statusCode == 401,
+               decoded?.error == "invalid_dpop_proof",
+               dpopKey != nil,
+               let serverDate = Self.parseHTTPDate(from: response.headers),
+               abs(serverDate.timeIntervalSince(initialNow)) >= 1 {
+                response = try await requestRefresh(serverDate)
+                decoded = try? JSONDecoder().decode(CursorRefreshResponse.self, from: response.body)
+            }
+
+            if response.statusCode == 429 {
                 throw ProviderFailure(
-                    .storage,
-                    "Grok Build session could not be saved."
+                    .rateLimited,
+                    "Grok Build is rate limited. Try again later.",
+                    retryAt: ProviderParsing.retryDate(from: response, now: dateProvider.now())
                 )
             }
-        case .keychain:
-            renewedCLIToken = (decoded.accessToken, refreshToken)
+            if (500...599).contains(response.statusCode) {
+                throw ProviderFailure(.transient, "Grok Build could not refresh its session.")
+            }
+
+            guard (200..<300).contains(response.statusCode),
+                  let decoded,
+                  decoded.shouldLogout != true,
+                  let accessToken = decoded.accessToken,
+                  !accessToken.isEmpty else {
+                sessionStore.remove(for: sourceKey)
+                throw Self.expiredSession(source)
+            }
+
+            let nextRefresh = decoded.refreshToken.flatMap { $0.isEmpty ? nil : $0 } ?? refreshToken
+            let persisted = CursorPersistedSession(
+                seedFingerprint: seedFingerprint,
+                accessToken: accessToken,
+                refreshToken: nextRefresh,
+                updatedAt: dateProvider.now()
+            )
+            sessionStore.save(persisted, for: sourceKey)
+            return persisted
         }
-        auth.accessToken = decoded.accessToken
+
+        refreshTasks[seedFingerprint] = task
+        defer { refreshTasks.removeValue(forKey: seedFingerprint) }
+
+        do {
+            let persisted = try await task.value
+            if source == .keychain {
+                renewedCLIToken = (persisted.accessToken, refreshToken)
+            }
+            return persisted
+        } catch let failure as ProviderFailure where failure.kind == .authentication {
+            if source == .keychain {
+                renewedCLIToken = nil
+            }
+            throw failure
+        }
+    }
+
+    private static func fingerprint(sourceKey: String, auth: CursorAuthState) -> String {
+        let seed = "\(sourceKey)\0\(auth.accessToken ?? "")\0\(auth.refreshToken ?? "")"
+        return Data(SHA256.hash(data: Data(seed.utf8)))
+            .map { String(format: "%02x", $0) }
+            .joined()
+    }
+
+    private static func parseHTTPDate(from headers: [String: String]) -> Date? {
+        guard let raw = headers.first(where: { $0.key.caseInsensitiveCompare("Date") == .orderedSame })?.value else {
+            return nil
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return formatter.date(from: raw)
     }
 }

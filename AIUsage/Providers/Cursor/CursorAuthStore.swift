@@ -10,6 +10,91 @@ struct CursorAuthState: Equatable, Sendable {
     var accessToken: String?
     let refreshToken: String?
     let source: Source
+    let dpopKey: CursorDpopKey?
+
+    init(
+        accessToken: String?,
+        refreshToken: String?,
+        source: Source,
+        dpopKey: CursorDpopKey? = nil
+    ) {
+        self.accessToken = accessToken
+        self.refreshToken = refreshToken
+        self.source = source
+        self.dpopKey = dpopKey
+    }
+}
+
+struct CursorPersistedSession: Codable, Equatable, Sendable {
+    var seedFingerprint: String
+    var accessToken: String
+    var refreshToken: String?
+    var updatedAt: Date
+}
+
+final class CursorSessionStore: @unchecked Sendable {
+    static let defaultPath = "~/Library/Application Support/AI Usage/cursor-auth.json"
+
+    static let shared: CursorSessionStore = {
+        let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        return CursorSessionStore(fileURL: isRunningTests ? nil : URL(fileURLWithPath: expandHome(defaultPath)))
+    }()
+
+    private let lock = NSLock()
+    private let fileURL: URL?
+
+    init(fileURL: URL?) {
+        self.fileURL = fileURL
+    }
+
+    func load(for sourceKey: String) -> CursorPersistedSession? {
+        lock.withLock {
+            loadAllLocked()[sourceKey]
+        }
+    }
+
+    func save(_ session: CursorPersistedSession, for sourceKey: String) {
+        lock.withLock {
+            var all = loadAllLocked()
+            all[sourceKey] = session
+            writeAllLocked(all)
+        }
+    }
+
+    func remove(for sourceKey: String) {
+        lock.withLock {
+            var all = loadAllLocked()
+            guard all.removeValue(forKey: sourceKey) != nil else { return }
+            writeAllLocked(all)
+        }
+    }
+
+    private func loadAllLocked() -> [String: CursorPersistedSession] {
+        guard let fileURL,
+              FileManager.default.fileExists(atPath: fileURL.path),
+              let data = try? Data(contentsOf: fileURL) else {
+            return [:]
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return (try? decoder.decode([String: CursorPersistedSession].self, from: data)) ?? [:]
+    }
+
+    private func writeAllLocked(_ sessions: [String: CursorPersistedSession]) {
+        guard let fileURL else { return }
+        do {
+            let directory = fileURL.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            encoder.dateEncodingStrategy = .iso8601
+            let data = try encoder.encode(sessions)
+            try data.write(to: fileURL, options: .atomic)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+        } catch {
+            // Persistence failure should not crash polling.
+        }
+    }
 }
 
 struct CursorAuthStore: Sendable {
@@ -17,6 +102,7 @@ struct CursorAuthStore: Sendable {
         "~/Library/Application Support/Cursor/User/globalStorage/state.vscdb"
     static let accessTokenKey = "cursorAuth/accessToken"
     static let refreshTokenKey = "cursorAuth/refreshToken"
+    static let dpopKeyKey = "cursorAuth/dpopKey"
     static let membershipTypeKey = "cursorAuth/stripeMembershipType"
     static let accessTokenService = "cursor-access-token"
     static let refreshTokenService = "cursor-refresh-token"
@@ -55,6 +141,20 @@ struct CursorAuthStore: Sendable {
         }
         let sqliteAccess = try decode(storedAccess)
         let sqliteRefresh = try decode(storedRefresh)
+        let storedDpop = try stateValue(Self.dpopKeyKey)
+        let sqliteDpop: CursorDpopKey?
+        if let storedDpop {
+            let key: String?
+            if let password {
+                key = password
+            } else {
+                key = try? safeStoragePassword()
+                password = key
+            }
+            sqliteDpop = key.flatMap { CursorDpopKey.decode(storedValue: storedDpop, password: $0) }
+        } else {
+            sqliteDpop = nil
+        }
         let membership = try stateValue(Self.membershipTypeKey)?.lowercased()
         let keychainAccess = keychainValue(Self.accessTokenService)
         let keychainRefresh = keychainValue(Self.refreshTokenService)
@@ -76,7 +176,8 @@ struct CursorAuthStore: Sendable {
             return CursorAuthState(
                 accessToken: sqliteAccess,
                 refreshToken: sqliteRefresh,
-                source: encrypted ? .sqliteEncrypted : .sqlite
+                source: encrypted ? .sqliteEncrypted : .sqlite,
+                dpopKey: sqliteDpop
             )
         }
 
