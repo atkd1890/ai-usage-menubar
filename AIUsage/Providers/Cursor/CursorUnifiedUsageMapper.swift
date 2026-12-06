@@ -32,7 +32,7 @@ enum CursorUnifiedUsageMapper {
                   let reset = previous.resetsAt, reset > now {
             window = QuotaWindow(kind: .weekly, usedPercent: previous.usedPercent, resetsAt: reset)
         }
-        guard let window else { throw ProviderFailure(.invalidResponse, "X Subscription weekly usage is unavailable.") }
+        guard let window else { throw ProviderFailure(.invalidResponse, "Grok weekly usage is unavailable.") }
         var products: [UnifiedProductUsage] = []
         if weekly != nil, let raw = status?["weeklyIncludedUsageByProduct"] as? [[String: Any]],
            let total = number(weekly?["usedCents"]) {

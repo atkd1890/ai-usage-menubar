@@ -23,7 +23,7 @@ final class XSubscriptionTests: XCTestCase {
     func testVerifiedUnifiedResponseSeparatesSharedPoolSpendAndBalance() throws {
         let result = try CursorUnifiedUsageMapper.map(legacy: legacy, dashboard: response(dashboard),
             shared: response(["isUnified": true, "prepaidAvailableCents": "504"]), isMerged: true, now: now)
-        XCTAssertEqual(result.displayName, "X Subscription")
+        XCTAssertEqual(result.displayName, "Grok")
         XCTAssertEqual(result.windows.count, 1)
         XCTAssertEqual(result.windows[0].kind, .weekly)
         XCTAssertEqual(result.windows[0].usedPercent, 353.0 / 1040 * 100, accuracy: 0.0001)
@@ -80,5 +80,27 @@ final class XSubscriptionTests: XCTestCase {
         } catch {}
         let count = await clientHTTP.capturedRequests().count
         XCTAssertEqual(count, 1)
+    }
+
+    func testMenuBarPresentationDisplaysGrokForUnifiedSubscription() {
+        let readingPresentation = MenuBarPresentation(reading: MenuBarReading(
+            provider: .cursor,
+            metric: .weekly,
+            value: .percentage(34),
+            displayMode: .remaining,
+            isStale: false,
+            isXSubscription: true
+        ))
+        XCTAssertEqual(readingPresentation.accessibilityLabel, "Grok Weekly 34 percent left")
+
+        let emptyGroupsPresentation = MenuBarReadingsPresentation(groups: [
+            MenuBarProviderReadings(
+                provider: .cursor,
+                selectedMetrics: [.weekly],
+                readings: [],
+                isXSubscription: true
+            )
+        ])
+        XCTAssertEqual(emptyGroupsPresentation.accessibilityLabel, "Grok, no usage data")
     }
 }

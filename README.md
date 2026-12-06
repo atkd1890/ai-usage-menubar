@@ -66,7 +66,7 @@ If a card has an API warning, inspect it before choosing **Update**. Update ackn
 | --- | --- | --- |
 | **Claude** | Session, weekly, Fable/scoped limits, consumed-usage breakdown (Code, Chats, Cowork), reset grants, extra usage | Claude Code OAuth, Claude desktop, Edge, Chrome |
 | **Codex** | Session, weekly, Spark and other limits, flex credits, banked resets | Codex / ChatGPT desktop OAuth, Edge, Chrome |
-| **Cursor / X Subscription** | Total/Auto/API usage, or the shared weekly pool with Grok Build/Grok product split, additional usage, prepaid balance | Grok Build / Cursor desktop, Edge, Chrome |
+| **Cursor / Grok** | Total/Auto/API usage, or the shared weekly pool with Grok Build/Grok product split, additional usage, prepaid balance | Grok Build / Cursor desktop, Edge, Chrome |
 | **Antigravity** | Antigravity app Gemini, Argon and 3rd-party pools; Code Assist excluded | Antigravity desktop |
 | **GitHub Copilot** | Monthly and completions quotas, unlimited plans | Copilot editor login, GitHub CLI |
 | **Gemini** | Five-hour and weekly Gemini app limits, AI credits, Google Flow and Flow Music credits | Gemini desktop app (optionally + Edge/Chrome for Flow), Edge, Chrome |

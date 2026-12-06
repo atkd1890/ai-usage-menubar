@@ -918,7 +918,7 @@ struct ProviderSnapshot: Equatable, Sendable {
     let resets: UsageResets?
     let fetchedAt: Date
     let xSubscription: XSubscriptionUsage?
-    var displayName: String { xSubscription == nil ? provider.displayName : "X Subscription" }
+    var displayName: String { xSubscription == nil ? provider.displayName : "Grok" }
     var dashboardSubtitle: String? {
         if xSubscription != nil { return "Shared account limits • Grok Build & Grok" }
         switch provider {

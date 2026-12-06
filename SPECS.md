@@ -134,12 +134,12 @@ Current summary/detail conventions live in `ProviderDetailsLayout`: Claude, Code
 - Read-only endpoints: `chatgpt.com/backend-api/wham/usage`, `.../wham/rate-limit-reset-credits`.
 - Data families: Session/weekly, Spark windows, code-review and additional rate limits; flex/additional credits and reported monetary value; banked/usable resets and expiry; active `spend_control.reached` status flag.
 
-### Cursor / X Subscription
+### Cursor / Grok
 
-- Region: US (provider ID `cursor` preserved; legacy plans display `Cursor`, unified plans display `X Subscription`).
+- Region: US (provider ID `cursor` preserved; legacy plans display `Cursor`, unified plans display `Grok`).
 - Login methods (default first): Grok Build / Cursor desktop (`Grok Build.app`, formerly `Cursor.app`, cask `grok-build-app`); Edge; Chrome.
-- Credential source: `~/Library/Application Support/Cursor/User/globalStorage/state.vscdb` (safeStorage `v10`, `Cursor Safe Storage`), Cursor CLI Keychain (`cursor-access-token` / `cursor-refresh-token`); `WorkosCursorSessionToken`.
-- Auth behavior: Access tokens renewed from Cursor CLI Keychain items are cached in memory per `refreshToken` and never written back to the CLI Keychain; expired CLI sessions prompt `agent login`.
+- Credential source: `~/Library/Application Support/Cursor/User/globalStorage/state.vscdb` (`cursorAuth/accessToken`, `cursorAuth/refreshToken`, `cursorAuth/dpopKey`, safeStorage `v10`, `Cursor Safe Storage`), Cursor CLI Keychain (`cursor-access-token` / `cursor-refresh-token`); `WorkosCursorSessionToken`.
+- Auth behavior: `state.vscdb` and CLI Keychain remain read-only; `session_rt_*` refresh tokens sign `DPoP` (`dpop+jwt` ES256) proofs using `cursorAuth/dpopKey` (with 1-retry server `Date` clock-skew adjustment on `invalid_dpop_proof`). Rotated `access_token` / `refresh_token` pairs are serialized single-flight and persisted in `cursor-auth.json` bound to the source credential's fingerprint, cleared only on explicit auth rejection (`shouldLogout` or `400`/`401`/`403`) rather than transient/rate-limit errors; expired CLI sessions prompt `agent login`. Last-known unified Grok branding (`cursorPrefersGrokBranding.v1`) is preserved across expired/loading states.
 - Read-only endpoints: `api2.cursor.sh` DashboardService RPCs; `cursor.com/api/dashboard/v2/usage-status`, `get-sand-usage-status`.
 - Data families: Legacy Total/Auto/API quotas or shared weekly pool; consumed share by Grok Build/Grok Chat/Grok Tasks; additional spend/cap/enablement, prepaid monetary balance.
 
@@ -263,7 +263,7 @@ Current summary/detail conventions live in `ProviderDetailsLayout`: Claude, Code
 
 - Claude: put Session/Weekly first, Fable next, then remaining windows; retain consumed Code/Chat/Cowork shares and usable reset grants separately.
 - Codex: the CLI OAuth selection also resolves shared desktop auth; flex credits are Additional Credits, not a duplicate monetary Additional Usage section.
-- Cursor: use X Subscription branding/shared weekly semantics when the unified response applies. Keep Cursor/Grok consumption shares, not separate allowances; X plans must not inherit legacy Cursor price estimates.
+- Cursor: display Grok branding/shared weekly semantics when the unified response applies. Keep Cursor/Grok consumption shares, not separate allowances; X plans must not inherit legacy Cursor price estimates.
 - Antigravity: Gemini remains an independent provider. Only the Antigravity app pool on `daily-cloudcode-pa.googleapis.com` is requested/displayed. Do not query `cloudcode-pa.googleapis.com`, create Code Assist sections, overlay its readings or merge its usage into the app pool. Ignore retired `.ide` host responses even if supplied to the mapper. Native IDE storage may still supply the existing selected credential; credential location does not change which quota pool is read. Retain stable legacy identifiers and stored history without reactivating the retired feature.
 - GitHub Copilot: the combined Editor + CLI fallback is an explicit selectable mode. Editor-only and CLI-only must not silently use each other's credentials.
 - Muse: bounded first-party public-chunk discovery may recover a rotated subscription action ID; never execute downloaded code. Do not duplicate the same top-up amount in both the header balance and billing row.

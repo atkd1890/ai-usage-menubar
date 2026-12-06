@@ -7,7 +7,7 @@ struct MenuBarPresentation: Equatable, Sendable {
     let showsRiskIndicator: Bool
 
     init(reading: MenuBarReading) {
-        let provider = reading.isXSubscription ? "X Subscription"
+        let provider = reading.isXSubscription ? "Grok"
             : reading.provider.displayName
         let subject = "\(provider) \(reading.metric.title)"
         let label: String
@@ -82,7 +82,7 @@ struct MenuBarReadingsPresentation: Equatable, Sendable {
         }
         accessibilityLabel = groups.map { group in
             if group.readings.isEmpty {
-                return "\(group.isXSubscription ? "X Subscription" : group.provider.displayName), no usage data"
+                return "\(group.isXSubscription ? "Grok" : group.provider.displayName), no usage data"
             }
             return group.readings
                 .map(MenuBarPresentation.init(reading:))
