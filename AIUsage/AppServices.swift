@@ -18,6 +18,6 @@ final class AppServices {
         )
         store.alertController = UsageAlertController(settings: preferences.alerts)
         launchAtLogin = LaunchAtLoginController()
-        updateController = UpdateController(startingUpdater: startingUpdater)
+        updateController = UpdateController(startingUpdater: startingUpdater, defaults: defaults)
     }
 }

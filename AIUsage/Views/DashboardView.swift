@@ -120,8 +120,8 @@ struct DashboardView: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(UsagePalette.accent)
                     .lineLimit(1)
-                    .help("Upstream AI Usage \(version) is available. Local fork builds do not auto-update.")
-                    .accessibilityLabel("Upstream version \(version) available")
+                    .help("Upstream commit \(version) is available. Local fork builds do not auto-update.")
+                    .accessibilityLabel("Upstream commit \(version) available")
             }
 
             HStack(spacing: 0) {

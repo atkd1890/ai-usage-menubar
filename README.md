@@ -215,7 +215,7 @@ Local builds install to `/Applications/AI Usage.app` (fallback `~/Applications` 
 
 To keep macOS Privacy & Security (TCC) permissions across rebuilds instead of falling back to an ad-hoc `cdhash` signature, create a self-signed Code Signing certificate named `AI Usage Local Signing` once in Keychain Access (Certificate Assistant → Create a Certificate… → Identity Type: `Self Signed Root`, Certificate Type: `Code Signing`). `./scripts/install.sh` automatically signs `/Applications/AI Usage.app` with `AI_USAGE_SIGN_IDENTITY`, `AI Usage Local Signing`, or the first valid `Apple Development` identity found in Keychain.
 
-To update a local checkout, first inspect `git status` and preserve any uncommitted work, update `develop` with your intended Git workflow, quit the old app and rerun the install script. Upstream Sparkle OTA updates and `Info.plist` feed configuration are disabled in this fork until replaced by a custom update mechanism; only a passive read-only `Upstream <version>` footer notice remains for tracking newer upstream releases.
+To update a local checkout, first inspect `git status` and preserve any uncommitted work, update `develop` with your intended Git workflow, quit the old app and rerun the install script. Upstream Sparkle OTA updates and `Info.plist` feed configuration are disabled in this fork until replaced by a custom update mechanism; only a passive daily read-only `Upstream <short-sha>` footer notice remains for tracking newer upstream `main` commits.
 
 ## Documentation and contributions
 

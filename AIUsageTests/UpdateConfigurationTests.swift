@@ -21,53 +21,83 @@ final class UpdateConfigurationTests: XCTestCase {
         }
     }
 
-    func testUpstreamNoticeHidesSyncedAndOlderVersionsUntilNewerReleaseAppears() {
-        XCTAssertEqual(UpdateController.syncedUpstreamVersion, "0.5.0")
+    func testUpstreamNoticeHidesSyncedCommitAndFormatsShortSHAForNewerCommits() {
+        XCTAssertEqual(UpdateController.syncedUpstreamCommit, "7edaa03bc0a5bf3a193f23d0705afdc2dfe15757")
 
-        for suppressed in [nil, "", "   ", "0.4.0", "0.4.9", "0.5", "0.5.0", "v0.5.0", "0.5.0-beta.1", "abc", "0..5"] {
-            XCTAssertNil(UpdateController.visibleUpstreamVersion(suppressed), "Expected nil for \(String(describing: suppressed))")
+        let invalidOrSynced = [
+            nil,
+            "",
+            "   ",
+            "0.5.0",
+            "7edaa03",
+            "7edaa03bc0a5bf3a193f23d0705afdc2dfe15757",
+            "7EDAA03BC0A5BF3A193F23D0705AFDC2DFE15757",
+            "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+            "abcdef0123456789abcdef0123456789abcdef0",
+        ]
+        for candidate in invalidOrSynced {
+            XCTAssertNil(
+                UpdateController.visibleUpstreamCommit(candidate),
+                "Expected nil for \(String(describing: candidate))"
+            )
         }
 
-        for expected in ["0.5.1", "0.6.0", "0.10.0", "1.0.0", "v0.5.1", "0.5.1-beta.1"] {
-            XCTAssertEqual(UpdateController.visibleUpstreamVersion(expected), expected)
-        }
-        XCTAssertEqual(UpdateController.visibleUpstreamVersion("  0.5.1  "), "0.5.1")
-        XCTAssertTrue(UpdateController.isVersion("0.5.0", newerThan: "0.5.0-beta.1"))
+        XCTAssertEqual(
+            UpdateController.visibleUpstreamCommit("ABCDEF0123456789ABCDEF0123456789ABCDEF01"),
+            "abcdef0"
+        )
+        XCTAssertEqual(
+            UpdateController.visibleUpstreamCommit("  8252849000000000000000000000000000000000\n"),
+            "8252849"
+        )
     }
 
-    func testAppcastParserSelectsHighestVersionAcrossItems() {
-        let xml = """
-        <?xml version="1.0" standalone="yes"?>
-        <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
-            <channel>
-                <title>AI Usage</title>
-                <item>
-                    <title>0.4.0</title>
-                    <sparkle:shortVersionString>0.4.0</sparkle:shortVersionString>
-                </item>
-                <item>
-                    <title>0.6.1</title>
-                </item>
-                <item>
-                    <title>Release 0.5.0</title>
-                    <sparkle:shortVersionString>0.5.0</sparkle:shortVersionString>
-                </item>
-            </channel>
-        </rss>
-        """
-        XCTAssertEqual(UpdateController.parseLatestUpstreamVersion(from: Data(xml.utf8)), "0.6.1")
-        XCTAssertNil(UpdateController.parseLatestUpstreamVersion(from: Data()))
-        XCTAssertNil(UpdateController.parseLatestUpstreamVersion(from: Data("<rss><broken".utf8)))
+    func testCommitParserAcceptsPlainSHAAndJSONResponses() {
+        XCTAssertEqual(
+            UpdateController.parseLatestUpstreamCommit(
+                from: Data("  7EDAA03BC0A5BF3A193F23D0705AFDC2DFE15757 \n".utf8)
+            ),
+            "7edaa03bc0a5bf3a193f23d0705afdc2dfe15757"
+        )
+        XCTAssertEqual(
+            UpdateController.parseLatestUpstreamCommit(
+                from: Data(#"{"sha":"8252849000000000000000000000000000000000"}"#.utf8)
+            ),
+            "8252849000000000000000000000000000000000"
+        )
+
+        XCTAssertNil(UpdateController.parseLatestUpstreamCommit(from: Data()))
+        XCTAssertNil(UpdateController.parseLatestUpstreamCommit(from: Data("7edaa03".utf8)))
+        XCTAssertNil(UpdateController.parseLatestUpstreamCommit(from: Data("not-a-sha".utf8)))
+        XCTAssertNil(UpdateController.parseLatestUpstreamCommit(from: Data(#"{"sha":"invalid"}"#.utf8)))
+        XCTAssertNil(UpdateController.parseLatestUpstreamCommit(from: Data("{broken".utf8)))
     }
 
     @MainActor
-    func testPassiveUpstreamCheckUpdatesAvailableVersionAndKeepsCheckForUpdatesNoOp() async {
-        let client = StubAppcastHTTPClient()
-        let controller = UpdateController(startingUpdater: false, httpClient: client)
+    func testPassiveUpstreamCommitCheckPersistsDailyThrottleAndRestoresAcrossRestarts() async {
+        let suiteName = "com.atkd1890.aiusage.tests.update.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
 
-        await client.setResponseBody(Self.makeAppcastXML(version: "0.6.0"))
-        await controller.refreshUpstreamVersion()
-        XCTAssertEqual(controller.availableVersion, "0.6.0")
+        let clock = MutableTestClock(now: Date(timeIntervalSince1970: 1_700_000_000))
+        let client = StubCommitHTTPClient()
+
+        let controller = UpdateController(
+            startingUpdater: false,
+            httpClient: client,
+            defaults: defaults,
+            now: { clock.now }
+        )
+
+        let upstreamSHA = "abcdef0123456789abcdef0123456789abcdef01"
+        await client.setResponse(statusCode: 200, body: Data("\(upstreamSHA)\n".utf8))
+        await controller.refreshUpstreamCommitIfDue()
+
+        let request = await client.lastRequest
+        XCTAssertEqual(request?.url, UpdateController.upstreamCommitURL)
+        XCTAssertEqual(request?.headers["Accept"], "application/vnd.github.sha")
+        XCTAssertEqual(request?.headers["User-Agent"], "AIUsage")
+        XCTAssertEqual(controller.availableVersion, "abcdef0")
         XCTAssertTrue(controller.isUpdateAvailable)
         XCTAssertFalse(controller.isChecking)
 
@@ -75,41 +105,61 @@ final class UpdateConfigurationTests: XCTestCase {
         controller.checkForUpdates()
         let requestsAfterNoOp = await client.requestCount
         XCTAssertEqual(requestsAfterNoOp, requestsBeforeNoOp)
-        XCTAssertFalse(controller.isChecking)
 
-        await client.setResponseBody(Self.makeAppcastXML(version: "0.5.0"))
-        await controller.refreshUpstreamVersion()
-        XCTAssertNil(controller.availableVersion)
-        XCTAssertFalse(controller.isUpdateAvailable)
-        XCTAssertFalse(controller.isChecking)
-    }
+        // New instance within 24h restores persisted short SHA without hitting the network.
+        clock.now = clock.now.addingTimeInterval(3_600)
+        let restartedController = UpdateController(
+            startingUpdater: false,
+            httpClient: client,
+            defaults: defaults,
+            now: { clock.now }
+        )
+        XCTAssertEqual(restartedController.availableVersion, "abcdef0")
+        XCTAssertGreaterThan(restartedController.remainingIntervalUntilNextCheck(), 80_000)
 
-    private static func makeAppcastXML(version: String) -> Data {
-        let xml = """
-        <?xml version="1.0" standalone="yes"?>
-        <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
-            <channel>
-                <item>
-                    <title>\(version)</title>
-                    <sparkle:shortVersionString>\(version)</sparkle:shortVersionString>
-                </item>
-            </channel>
-        </rss>
-        """
-        return Data(xml.utf8)
+        await restartedController.refreshUpstreamCommitIfDue()
+        let requestsWhileThrottled = await client.requestCount
+        XCTAssertEqual(requestsWhileThrottled, requestsAfterNoOp)
+
+        // Transient failure after 24h keeps the previously seen commit visible.
+        clock.now = clock.now.addingTimeInterval(86_400)
+        await client.setResponse(statusCode: 503, body: Data())
+        await restartedController.refreshUpstreamCommitIfDue()
+        let requestsAfterFailure = await client.requestCount
+        XCTAssertEqual(requestsAfterFailure, requestsWhileThrottled + 1)
+        XCTAssertEqual(restartedController.availableVersion, "abcdef0")
+
+        // Next check once synced upstream commit matches clears the notice.
+        await client.setResponse(statusCode: 200, body: Data(UpdateController.syncedUpstreamCommit.utf8))
+        await restartedController.refreshUpstreamCommit()
+        XCTAssertNil(restartedController.availableVersion)
+        XCTAssertFalse(restartedController.isUpdateAvailable)
+        XCTAssertFalse(restartedController.isChecking)
     }
 }
 
-private actor StubAppcastHTTPClient: HTTPClient {
+private final class MutableTestClock: @unchecked Sendable {
+    var now: Date
+
+    init(now: Date) {
+        self.now = now
+    }
+}
+
+private actor StubCommitHTTPClient: HTTPClient {
+    private var statusCode = 200
     private var body = Data()
     private(set) var requestCount = 0
+    private(set) var lastRequest: HTTPRequest?
 
-    func setResponseBody(_ data: Data) {
-        body = data
+    func setResponse(statusCode: Int, body: Data) {
+        self.statusCode = statusCode
+        self.body = body
     }
 
     func send(_ request: HTTPRequest) async throws -> HTTPResponse {
         requestCount += 1
-        return HTTPResponse(statusCode: 200, headers: [:], body: body)
+        lastRequest = request
+        return HTTPResponse(statusCode: statusCode, headers: [:], body: body)
     }
 }
