@@ -57,7 +57,7 @@ final class QwenTests: XCTestCase {
             agentUsage: agentUsageOK,
             credits: creditsOK,
             resetCards: resetCardsOK,
-            memberLevel: httpResponse(json: #"{"success":true,"data":{"memberType":"plus","memberName":"Plus"}}"#),
+            memberLevel: httpResponse(json: #"{"success":true,"data":{"memberType":"plus","memberName":"Plus","productRank":null}}"#),
             email: "user@example.com",
             sourceLabel: "Qwen desktop",
             historyID: "qwen-session:abc",

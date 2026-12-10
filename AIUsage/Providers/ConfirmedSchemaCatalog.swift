@@ -155,12 +155,12 @@ enum ConfirmedSchemaCatalog {
             ]
         ),
         // Displayed: enabled, used, limit, balance, auto_reload.
-        // Confirmed-ignored: can_purchase_credits, can_toggle, cap, disabled_reason, disclaimer, percent, severity.
+        // Confirmed-ignored: can_purchase_credits, can_toggle, cap, disabled_reason, disclaimer, percent, severity, spent.
         "Claude spend": EndpointConfirmedSchema(
             jsonKeys: [
                 "enabled", "used", "limit", "balance", "auto_reload",
                 "can_purchase_credits", "can_toggle", "cap", "disabled_reason",
-                "disclaimer", "percent", "severity"
+                "disclaimer", "percent", "severity", "spent"
             ]
         ),
         // Displayed: eligible, ineligible_reason, grants.
@@ -508,11 +508,11 @@ enum ConfirmedSchemaCatalog {
             jsonKeys: ["coupons"]
         ),
         // Displayed: memberName, memberType.
-        // Confirmed-ignored: expireTime, payChannel, productId, productUnit, subscribeStatus, userId.
+        // Confirmed-ignored: expireTime, payChannel, productId, productRank, productUnit, subscribeStatus, userId.
         "Qwen member": EndpointConfirmedSchema(
             jsonKeys: [
                 "expireTime", "memberName", "memberType", "payChannel",
-                "productId", "productUnit", "subscribeStatus", "userId"
+                "productId", "productRank", "productUnit", "subscribeStatus", "userId"
             ],
             enums: [
                 "memberType": ["free", "lite", "go", "plus", "pro"]

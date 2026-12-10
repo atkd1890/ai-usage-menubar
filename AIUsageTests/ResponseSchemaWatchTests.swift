@@ -451,7 +451,7 @@ final class ResponseSchemaWatchTests: XCTestCase {
               },
               "limits": [{"group": "weekly", "is_active": true, "kind": "weekly_all", "percent": 3, "resets_at": "2027-01-17T03:00:00Z", "scope": null, "severity": "normal"}],
               "extra_usage": {"is_enabled": false, "credits_ever_enabled": true, "daily": null, "weekly": null, "spend_limit_reached": false, "user_disabled": true},
-              "spend": {"enabled": false, "percent": 0, "severity": "normal", "used": {"amount_minor": 0, "currency": "USD", "exponent": 2}},
+              "spend": {"enabled": false, "percent": 0, "severity": "normal", "spent": null, "used": {"amount_minor": 0, "currency": "USD", "exponent": 2}},
               "cedar_ember": {
                 "eligible": true,
                 "at_limit": false,
