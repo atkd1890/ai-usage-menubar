@@ -6,7 +6,7 @@ actor MuseProvider: UsageProvider {
     static let origin = "https://muse.ai"
     static let actionKey = "muse.subscriptionAction.v1"
     // Verified read-only subscription action; deployments can replace this ID.
-    static let verifiedAction = "406cd44441421b58cea8309747129141947de9f499"
+    static let verifiedAction = "40b8543b16fd341fb0eabb78dda06647b09e0e8472"
     static let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
     private let http: any HTTPClient
     private let loadCookies: @Sendable () throws -> (cookie: String, sourceLabel: String)
