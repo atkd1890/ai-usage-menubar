@@ -39,6 +39,7 @@ final class AppPreferencesTests: XCTestCase {
         XCTAssertEqual(ProviderLoginMethod.editorFallback.title(for: .copilot), "Local OAuth / GitHub CLI")
         XCTAssertEqual(ProviderLoginMethod.supported(for: .zai).map { $0.title(for: .zai) }, ["Desktop app", "Browser (Edge)", "Browser (Chrome)"])
         XCTAssertEqual(ProviderLoginMethod.supported(for: .buddy).map { $0.title(for: .buddy) }, ["Desktop app", "Browser (Edge)", "Browser (Chrome)"])
+        XCTAssertEqual(ProviderLoginMethod.supported(for: .cursor).map { $0.title(for: .cursor) }, ["Desktop app (25h)", "Browser (Edge)", "Browser (Chrome)"])
         let preferences = AppPreferences(defaults: defaults)
         preferences.setLoginMethod(.edge, for: .manus)
         XCTAssertEqual(AppPreferences(defaults: defaults).loginMethod(for: .manus), .edge)

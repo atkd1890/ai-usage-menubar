@@ -107,73 +107,105 @@ final class CursorSafeStorageTests: XCTestCase {
         XCTAssertEqual(requests.filter { $0.url.absoluteString.contains("oauth/token") }.count, 1)
     }
 
-    func testDpopKeyDecodeSignsES256ProofAndRetriesClockSkewForSessionRefreshToken() async throws {
+    func testRotatingSessionTokenNeverCallsRefreshWhenExpired() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let sessionURL = dir.appendingPathComponent("cursor-auth.json")
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        let privateKey = P256.Signing.PrivateKey()
-        let rawX963 = privateKey.publicKey.x963Representation // 0x04 || x (32) || y (32)
-        let xB64 = rawX963[1..<33].base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-        let yB64 = rawX963[33..<65].base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-        let dB64 = privateKey.rawRepresentation.base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-
-        let dpopJSON = try JSONSerialization.data(withJSONObject: [
-            "kind": "webcrypto-p256",
-            "v": 1,
-            "publicJwk": ["kty": "EC", "crv": "P-256", "x": xB64, "y": yB64],
-            "privateKeyD": dB64
-        ])
-        let encryptedBytes = try ChromiumSafeStorageCodec.encrypt(dpopJSON, password: password)
-        let bufferString = String(decoding: try JSONSerialization.data(withJSONObject: [
-            "type": "Buffer",
-            "data": encryptedBytes.map { Int($0) }
-        ]), as: UTF8.self)
-
         let expiredToken = "header.eyJleHAiOjEwfQ.signature"
-        let refreshedToken = "header.eyJleHAiOjQxMDI0NDk5MDB9.signature"
         let db = CursorTestSQLite(
             access: try CursorTokenCodec.encode(expiredToken, password: password),
-            refresh: try CursorTokenCodec.encode("session_rt_test_token", password: password),
-            dpop: bufferString
+            refresh: try CursorTokenCodec.encode("session_rt_test_token", password: password)
+        )
+        let store = CursorSessionStore(fileURL: sessionURL)
+        store.save(
+            CursorPersistedSession(seedFingerprint: "stale", accessToken: "stale-access", refreshToken: "session_rt_stale", updatedAt: Date()),
+            for: "desktop"
+        )
+        let http = MockHTTPClient([])
+
+        let provider = CursorProvider(
+            authStore: CursorAuthStore(sqlite: db, keychain: keychain()),
+            client: CursorUsageClient(http: http),
+            dateProvider: FixedDateProvider(value: Date(timeIntervalSince1970: 1_796_544_000)),
+            sessionStore: store
+        )
+        do {
+            _ = try await provider.fetch()
+            XCTFail("Expected authentication failure")
+        } catch let failure as ProviderFailure {
+            XCTAssertEqual(failure.kind, .authentication)
+            XCTAssertEqual(failure.message, "Grok Build session expired. Open Grok Build to refresh.")
+        }
+
+        let requests = await http.capturedRequests()
+        XCTAssertTrue(requests.isEmpty)
+        XCTAssertNil(store.load(for: "desktop"))
+    }
+
+    func testRotatingSessionTokenUsesValidAccessTokenNearExpiryWithoutProactiveRefresh() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let sessionURL = dir.appendingPathComponent("cursor-auth.json")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let now = Date(timeIntervalSince1970: 1_796_544_000)
+        // exp = now + 120s (within the 300s proactive refresh window, but not yet expired)
+        let payloadData = try JSONSerialization.data(withJSONObject: ["exp": Int(now.timeIntervalSince1970) + 120])
+        let payloadB64 = payloadData.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        let nearExpiryToken = "header.\(payloadB64).signature"
+
+        let db = CursorTestSQLite(
+            access: try CursorTokenCodec.encode(nearExpiryToken, password: password),
+            refresh: try CursorTokenCodec.encode("session_rt_test_token", password: password)
         )
         let http = MockHTTPClient([
-            HTTPResponse(
-                statusCode: 401,
-                headers: ["Date": "Sun, 06 Dec 2026 09:00:00 GMT"],
-                body: Data(#"{"error":"invalid_dpop_proof"}"#.utf8)
-            ),
-            httpResponse(json: "{\"access_token\":\"\(refreshedToken)\",\"refresh_token\":\"session_rt_rotated\",\"token_type\":\"DPoP\"}"),
             httpResponse(json: "{\"enabled\":true,\"planUsage\":{\"totalPercentUsed\":42}}"),
             httpResponse(json: "{\"planInfo\":{\"planName\":\"Pro\"}}")
         ])
 
-        let localDate = Date(timeIntervalSince1970: 1_796_544_000) // ~1 hour off from 2026-12-06T09:00:00Z
         let provider = CursorProvider(
             authStore: CursorAuthStore(sqlite: db, keychain: keychain()),
             client: CursorUsageClient(http: http),
-            dateProvider: FixedDateProvider(value: localDate),
+            dateProvider: FixedDateProvider(value: now),
             sessionStore: CursorSessionStore(fileURL: sessionURL)
         )
         let result = try await provider.fetch()
         XCTAssertEqual(result.windows.first?.usedPercent, 42)
 
         let requests = await http.capturedRequests()
-        let refreshRequests = requests.filter { $0.url.absoluteString.contains("oauth/token") }
-        XCTAssertEqual(refreshRequests.count, 2)
-        let proof = try XCTUnwrap(refreshRequests[1].headers["DPoP"])
-        let parts = proof.split(separator: ".")
-        XCTAssertEqual(parts.count, 3)
-        let sigData = try XCTUnwrap(ProviderParsing.base64URLData(String(parts[2])))
-        let signature = try P256.Signing.ECDSASignature(rawRepresentation: sigData)
-        XCTAssertTrue(privateKey.publicKey.isValidSignature(signature, for: Data("\(parts[0]).\(parts[1])".utf8)))
+        XCTAssertFalse(requests.contains { $0.url.absoluteString.contains("oauth/token") })
+    }
 
-        let saved = CursorSessionStore(fileURL: sessionURL).load(for: "desktop")
-        XCTAssertEqual(saved?.accessToken, refreshedToken)
-        XCTAssertEqual(saved?.refreshToken, "session_rt_rotated")
+    func testRotatingSessionTokenDoesNotRefreshOn401() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let sessionURL = dir.appendingPathComponent("cursor-auth.json")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let validToken = "header.eyJleHAiOjQxMDI0NDk5MDB9.signature"
+        let db = CursorTestSQLite(
+            access: try CursorTokenCodec.encode(validToken, password: password),
+            refresh: try CursorTokenCodec.encode("session_rt_test_token", password: password)
+        )
+        let http = MockHTTPClient([httpResponse(401)])
+
+        let provider = CursorProvider(
+            authStore: CursorAuthStore(sqlite: db, keychain: keychain()),
+            client: CursorUsageClient(http: http),
+            dateProvider: FixedDateProvider(value: Date(timeIntervalSince1970: 1_796_544_000)),
+            sessionStore: CursorSessionStore(fileURL: sessionURL)
+        )
+        do {
+            _ = try await provider.fetch()
+            XCTFail("Expected authentication failure")
+        } catch let failure as ProviderFailure {
+            XCTAssertEqual(failure.kind, .authentication)
+            XCTAssertEqual(failure.message, "Grok Build session expired. Open Grok Build to refresh.")
+        }
+
+        let requests = await http.capturedRequests()
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertFalse(requests.contains { $0.url.absoluteString.contains("oauth/token") })
     }
 
     func testRateLimitedRefreshPreservesPersistedSession() async throws {

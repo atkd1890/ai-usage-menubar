@@ -53,64 +53,83 @@ actor CursorProvider: UsageProvider {
             )
         }
         let sourceKey = auth.source == .keychain ? "cli" : "desktop"
-        let seedFingerprint = Self.fingerprint(sourceKey: sourceKey, auth: auth)
+        let isRotatingSession = Self.isRotatingSessionToken(auth.refreshToken)
         var effectiveRefreshToken = auth.refreshToken
+        let seedFingerprint = Self.fingerprint(sourceKey: sourceKey, auth: auth)
 
-        if let persisted = sessionStore.load(for: sourceKey) {
-            if persisted.seedFingerprint == seedFingerprint {
-                auth.accessToken = persisted.accessToken
-                if let rotatedRefresh = persisted.refreshToken, !rotatedRefresh.isEmpty {
-                    effectiveRefreshToken = rotatedRefresh
-                }
-            } else {
-                sessionStore.remove(for: sourceKey)
-            }
-        }
-
-        if auth.source == .keychain,
-           authStore.needsRefresh(auth.accessToken),
-           let renewed = renewedCLIToken,
-           renewed.refreshToken == effectiveRefreshToken {
-            auth.accessToken = renewed.accessToken
-        }
-        if authStore.needsRefresh(auth.accessToken) {
-            let refreshed = try await refresh(
-                source: auth.source,
-                refreshToken: effectiveRefreshToken,
-                dpopKey: auth.dpopKey,
-                seedFingerprint: seedFingerprint,
-                sourceKey: sourceKey
-            )
-            auth.accessToken = refreshed.accessToken
-            if let rotated = refreshed.refreshToken, !rotated.isEmpty {
-                effectiveRefreshToken = rotated
-            }
-        }
-        guard var token = auth.accessToken else {
-            throw Self.expiredSession(auth.source)
-        }
-
-        var usage = try await requestUsage(token)
-        if usage.statusCode == 401 || usage.statusCode == 403 {
-            let refreshed = try await refresh(
-                source: auth.source,
-                refreshToken: effectiveRefreshToken,
-                dpopKey: auth.dpopKey,
-                seedFingerprint: seedFingerprint,
-                sourceKey: sourceKey
-            )
-            token = refreshed.accessToken
-            if let rotated = refreshed.refreshToken, !rotated.isEmpty {
-                effectiveRefreshToken = rotated
-            }
-            usage = try await requestUsage(token)
-        }
-        if usage.statusCode == 401 || usage.statusCode == 403 {
-            if auth.source == .keychain {
-                renewedCLIToken = nil
-            }
+        let token: String
+        var usage: HTTPResponse
+        if isRotatingSession {
             sessionStore.remove(for: sourceKey)
-            throw Self.expiredSession(auth.source)
+            guard let accessToken = auth.accessToken, !accessToken.isEmpty else {
+                throw Self.expiredRotatingSession()
+            }
+            if let exp = ProviderParsing.jwtExpiration(accessToken), exp <= dateProvider.now() {
+                throw Self.expiredRotatingSession()
+            }
+            token = accessToken
+            usage = try await requestUsage(token)
+            if usage.statusCode == 401 || usage.statusCode == 403 {
+                throw Self.expiredRotatingSession()
+            }
+        } else {
+            if let persisted = sessionStore.load(for: sourceKey) {
+                if persisted.seedFingerprint == seedFingerprint {
+                    auth.accessToken = persisted.accessToken
+                    if let rotatedRefresh = persisted.refreshToken, !rotatedRefresh.isEmpty {
+                        effectiveRefreshToken = rotatedRefresh
+                    }
+                } else {
+                    sessionStore.remove(for: sourceKey)
+                }
+            }
+
+            if auth.source == .keychain,
+               authStore.needsRefresh(auth.accessToken),
+               let renewed = renewedCLIToken,
+               renewed.refreshToken == effectiveRefreshToken {
+                auth.accessToken = renewed.accessToken
+            }
+            if authStore.needsRefresh(auth.accessToken) {
+                let refreshed = try await refresh(
+                    source: auth.source,
+                    refreshToken: effectiveRefreshToken,
+                    dpopKey: auth.dpopKey,
+                    seedFingerprint: seedFingerprint,
+                    sourceKey: sourceKey
+                )
+                auth.accessToken = refreshed.accessToken
+                if let rotated = refreshed.refreshToken, !rotated.isEmpty {
+                    effectiveRefreshToken = rotated
+                }
+            }
+            guard var resolvedToken = auth.accessToken else {
+                throw Self.expiredSession(auth.source)
+            }
+
+            usage = try await requestUsage(resolvedToken)
+            if usage.statusCode == 401 || usage.statusCode == 403 {
+                let refreshed = try await refresh(
+                    source: auth.source,
+                    refreshToken: effectiveRefreshToken,
+                    dpopKey: auth.dpopKey,
+                    seedFingerprint: seedFingerprint,
+                    sourceKey: sourceKey
+                )
+                resolvedToken = refreshed.accessToken
+                if let rotated = refreshed.refreshToken, !rotated.isEmpty {
+                    effectiveRefreshToken = rotated
+                }
+                usage = try await requestUsage(resolvedToken)
+            }
+            if usage.statusCode == 401 || usage.statusCode == 403 {
+                if auth.source == .keychain {
+                    renewedCLIToken = nil
+                }
+                sessionStore.remove(for: sourceKey)
+                throw Self.expiredSession(auth.source)
+            }
+            token = resolvedToken
         }
         if usage.statusCode == 429 {
             throw ProviderFailure(
@@ -161,6 +180,17 @@ actor CursorProvider: UsageProvider {
         }
     }
 
+    private static func isRotatingSessionToken(_ refreshToken: String?) -> Bool {
+        refreshToken?.hasPrefix("session_rt_") == true
+    }
+
+    private static func expiredRotatingSession() -> ProviderFailure {
+        ProviderFailure(
+            .authentication,
+            "Grok Build session expired. Open Grok Build to refresh."
+        )
+    }
+
     /// Signing in to the editor again does not renew the Grok Build CLI's login,
     /// so an expired CLI session names the command that does.
     private static func expiredSession(
@@ -187,6 +217,9 @@ actor CursorProvider: UsageProvider {
         seedFingerprint: String,
         sourceKey: String
     ) async throws -> CursorPersistedSession {
+        guard !Self.isRotatingSessionToken(refreshToken) else {
+            throw Self.expiredRotatingSession()
+        }
         guard let refreshToken, !refreshToken.isEmpty else {
             if source == .keychain {
                 renewedCLIToken = nil

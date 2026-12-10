@@ -747,6 +747,7 @@ extension ProviderLoginMethod {
         }
         if self == .cli, provider == .codex { return "Desktop app / Local OAuth" }
         if self == .cli, provider == .claude { return "Local OAuth" }
+        if self == .desktop, provider == .cursor { return "Desktop app (25h)" }
         return title
     }
 }
