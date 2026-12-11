@@ -148,7 +148,7 @@ actor WebUsageProvider: UsageProvider {
         }
         let shared = try? await request("https://cursor.com/api/dashboard/get-sand-usage-status", cookie: cookie, post: true)
         let plan = shared.flatMap { try? ProviderParsing.object(from: $0.body) }
-            .flatMap { ProviderParsing.string($0["grokPlanLabel"]) ?? ProviderParsing.string($0["cursorPlanName"]) }
+            .flatMap { ProviderParsing.string($0["cursorPlanName"]) ?? ProviderParsing.string($0["grokPlanLabel"]) }
         let legacy = ProviderSnapshot(provider: .cursor, planName: plan, windows: [], fetchedAt: Date())
         let value = try CursorUnifiedUsageMapper.map(legacy: legacy, dashboard: usage, shared: shared,
                                                      isMerged: true, now: Date())

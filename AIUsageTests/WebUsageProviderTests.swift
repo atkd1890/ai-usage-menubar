@@ -103,6 +103,28 @@ final class WebUsageProviderTests: XCTestCase {
         XCTAssertFalse(store.states[.antigravity]?.isRefreshing == true)
         store.stop()
     }
+    func testCursorWebPrefersCursorPlanNameOverGrokPlanLabel() async throws {
+        let formatter = ISO8601DateFormatter()
+        let periodStart = formatter.string(from: Date().addingTimeInterval(-3600))
+        let resetsAt = formatter.string(from: Date().addingTimeInterval(3600))
+        let http = MockHTTPClient([
+            httpResponse(json: """
+            {"availability":"available","weeklyIncludedUsage":{"usedCents":100,"budgetCents":1000,"periodStart":"\(periodStart)","resetsAt":"\(resetsAt)"}}
+            """),
+            httpResponse(json: """
+            {"isUnified":true,"cursorPlanName":"Plus","grokPlanLabel":"Grok Bot Plan"}
+            """)
+        ])
+        let provider = WebUsageProvider(
+            id: .cursor,
+            source: .edge,
+            sessions: sessions(domain: "cursor.com", names: ["WorkosCursorSessionToken": "test-session"]),
+            http: http
+        )
+        let value = try await provider.fetch()
+        XCTAssertEqual(value.planName, "Plus")
+        XCTAssertEqual(value.displayName, "Grok")
+    }
     func testReadOnlySQLiteReaderNeverExecutesWrites() {
         XCTAssertThrowsError(try ReadOnlySessionSQLiteReader().execute(path: "/tmp/unused", sql: "DELETE FROM cookies"))
     }
