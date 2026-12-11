@@ -5,7 +5,7 @@ import Observation
 @Observable
 final class UpdateController {
     /// Upstream `main` commit already reviewed/ported into this fork; footer notices hide when HEAD matches.
-    nonisolated static let syncedUpstreamCommit = "7edaa03bc0a5bf3a193f23d0705afdc2dfe15757"
+    nonisolated static let syncedUpstreamCommit = "8e79719e44c738f62bea168695ebe88514febf6c"
     nonisolated static let upstreamCommitURL = URL(
         string: "https://api.github.com/repos/burakgon/ai-usage-menubar/commits/main"
     )!
