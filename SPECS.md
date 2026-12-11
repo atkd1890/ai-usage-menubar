@@ -124,7 +124,7 @@ Current summary/detail conventions live in `ProviderDetailsLayout`: Claude, Code
 - Credential source: Keychain `Claude Code-credentials` / `~/.claude/.credentials.json`; desktop/browser `sessionKey*` cookies.
 - Read-only endpoints: `api.anthropic.com/api/oauth/usage` (`?cedar_ember=1` hourly for reset grants); `claude.ai/api/organizations/{id}/usage`.
 - Auth behavior: HTTP `403` with `error.details.error_code == "oauth_not_allowed_for_organization"` skips token refresh and reports an authentication failure; if stored credentials change twice during one refresh, fail transiently immediately without probing stale candidates.
-- Data families: Session, weekly, Sonnet/Fable and discovered scoped/model quotas; consumed usage by Code/Chat/Cowork; banked/usable resets and expiry; extra spend, monthly cap, enablement, active `auto_reload` and `spend_limit_reached` status flags.
+- Data families: Session, weekly, Sonnet/Fable and discovered scoped/model quotas; consumed usage by Code/Chat/Cowork/Duet; banked/usable resets and expiry; extra spend, monthly cap, enablement, active `auto_reload` and `spend_limit_reached` status flags; `maple_sundial` Claude Duet promotional credits (`BoundedCreditProgress` with weekly/daily USD caps, total promo cap, status, and expiry countdown).
 
 ### Codex
 

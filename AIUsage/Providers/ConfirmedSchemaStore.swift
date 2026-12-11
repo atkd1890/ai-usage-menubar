@@ -5,6 +5,8 @@ import Observation
 /// (`Update`) updates only the reviewed API difference instead of muting future drift.
 enum SchemaChangePatch: Codable, Equatable, Hashable, Sendable {
     case addJSONKeys(endpoint: String, keys: [String])
+    case addNullOnlyJSONKeys(endpoint: String, keys: [String])
+    case allowPopulatedJSONKeys(endpoint: String, keys: [String])
     case relaxRequiredJSONKeys(endpoint: String, keys: [String])
     case dropObservedJSONKeys(accountKey: String, endpoint: String, keys: [String], updatedPlanName: String?)
     case addProtobufTags(endpoint: String, tags: [Int])
@@ -31,6 +33,8 @@ struct ObservedAccountSchema: Codable, Equatable, Sendable {
 /// User-accepted additions/relaxations layered over `ConfirmedSchemaCatalog`.
 struct EndpointSchemaOverride: Codable, Equatable, Sendable {
     var addedJSONKeys: [String]
+    var addedNullOnlyJSONKeys: [String]
+    var allowedPopulatedJSONKeys: [String]
     var relaxedRequiredJSONKeys: [String]
     var addedProtobufTags: [Int]
     var relaxedRequiredProtobufTags: [Int]
@@ -39,6 +43,8 @@ struct EndpointSchemaOverride: Codable, Equatable, Sendable {
 
     init(
         addedJSONKeys: [String] = [],
+        addedNullOnlyJSONKeys: [String] = [],
+        allowedPopulatedJSONKeys: [String] = [],
         relaxedRequiredJSONKeys: [String] = [],
         addedProtobufTags: [Int] = [],
         relaxedRequiredProtobufTags: [Int] = [],
@@ -46,6 +52,8 @@ struct EndpointSchemaOverride: Codable, Equatable, Sendable {
         acknowledgedNotices: [String] = []
     ) {
         self.addedJSONKeys = addedJSONKeys
+        self.addedNullOnlyJSONKeys = addedNullOnlyJSONKeys
+        self.allowedPopulatedJSONKeys = allowedPopulatedJSONKeys
         self.relaxedRequiredJSONKeys = relaxedRequiredJSONKeys
         self.addedProtobufTags = addedProtobufTags
         self.relaxedRequiredProtobufTags = relaxedRequiredProtobufTags
@@ -53,8 +61,22 @@ struct EndpointSchemaOverride: Codable, Equatable, Sendable {
         self.acknowledgedNotices = acknowledgedNotices
     }
 
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        addedJSONKeys = try container.decodeIfPresent([String].self, forKey: .addedJSONKeys) ?? []
+        addedNullOnlyJSONKeys = try container.decodeIfPresent([String].self, forKey: .addedNullOnlyJSONKeys) ?? []
+        allowedPopulatedJSONKeys = try container.decodeIfPresent([String].self, forKey: .allowedPopulatedJSONKeys) ?? []
+        relaxedRequiredJSONKeys = try container.decodeIfPresent([String].self, forKey: .relaxedRequiredJSONKeys) ?? []
+        addedProtobufTags = try container.decodeIfPresent([Int].self, forKey: .addedProtobufTags) ?? []
+        relaxedRequiredProtobufTags = try container.decodeIfPresent([Int].self, forKey: .relaxedRequiredProtobufTags) ?? []
+        addedEnums = try container.decodeIfPresent([String: [String]].self, forKey: .addedEnums) ?? [:]
+        acknowledgedNotices = try container.decodeIfPresent([String].self, forKey: .acknowledgedNotices) ?? []
+    }
+
     var isEmpty: Bool {
         addedJSONKeys.isEmpty &&
+            addedNullOnlyJSONKeys.isEmpty &&
+            allowedPopulatedJSONKeys.isEmpty &&
             relaxedRequiredJSONKeys.isEmpty &&
             addedProtobufTags.isEmpty &&
             relaxedRequiredProtobufTags.isEmpty &&
@@ -150,11 +172,16 @@ final class ConfirmedSchemaStore: @unchecked Sendable {
             mergedEnums[field] = Self.mergeUnique(mergedEnums[field] ?? [], with: extraValues)
         }
 
+        let allowedPopulated = Set(override.allowedPopulatedJSONKeys)
+        let mergedNullOnly = Self.mergeUnique(baseline.nullOnlyJSONKeys, with: override.addedNullOnlyJSONKeys)
+            .filter { !allowedPopulated.contains($0) }
+
         return EndpointConfirmedSchema(
             jsonKeys: Self.mergeUnique(baseline.jsonKeys, with: override.addedJSONKeys),
             jsonKeyPrefixes: baseline.jsonKeyPrefixes,
             requiredJSONKeys: baseline.requiredJSONKeys.filter { !relaxedJSON.contains($0) },
             ephemeralJSONKeys: baseline.ephemeralJSONKeys,
+            nullOnlyJSONKeys: mergedNullOnly,
             protobufTags: Self.mergeUnique(baseline.protobufTags, with: override.addedProtobufTags),
             requiredProtobufTags: baseline.requiredProtobufTags.filter { !relaxedProtobuf.contains($0) },
             enums: mergedEnums,
@@ -271,13 +298,18 @@ final class ConfirmedSchemaStore: @unchecked Sendable {
             return schema.acknowledgedNotices.contains(warning.id)
         }
         switch patch {
-        case let .addJSONKeys(endpoint, keys):
+        case let .addJSONKeys(endpoint, keys),
+             let .addNullOnlyJSONKeys(endpoint, keys):
             guard !keys.isEmpty else { return false }
             let schema = effectiveSchema(for: provider, endpoint: endpoint)
             let known = Set(schema.jsonKeys)
             return keys.allSatisfy { key in
                 known.contains(key) || schema.jsonKeyPrefixes.contains { key.hasPrefix($0) }
             }
+        case let .allowPopulatedJSONKeys(endpoint, keys):
+            guard !keys.isEmpty else { return false }
+            let nullOnly = Set(effectiveSchema(for: provider, endpoint: endpoint).nullOnlyJSONKeys)
+            return keys.allSatisfy { !nullOnly.contains($0) }
         case let .relaxRequiredJSONKeys(endpoint, keys):
             guard !keys.isEmpty else { return false }
             let required = Set(effectiveSchema(for: provider, endpoint: endpoint).requiredJSONKeys)
@@ -387,6 +419,8 @@ final class ConfirmedSchemaStore: @unchecked Sendable {
     private static func endpoint(for patch: SchemaChangePatch) -> String {
         switch patch {
         case let .addJSONKeys(endpoint, _),
+             let .addNullOnlyJSONKeys(endpoint, _),
+             let .allowPopulatedJSONKeys(endpoint, _),
              let .relaxRequiredJSONKeys(endpoint, _),
              let .dropObservedJSONKeys(_, endpoint, _, _),
              let .addProtobufTags(endpoint, _),
@@ -401,6 +435,13 @@ final class ConfirmedSchemaStore: @unchecked Sendable {
         switch patch {
         case let .addJSONKeys(_, keys):
             target.addedJSONKeys = mergeUnique(target.addedJSONKeys, with: keys)
+        case let .addNullOnlyJSONKeys(_, keys):
+            target.addedJSONKeys = mergeUnique(target.addedJSONKeys, with: keys)
+            target.addedNullOnlyJSONKeys = mergeUnique(target.addedNullOnlyJSONKeys, with: keys)
+        case let .allowPopulatedJSONKeys(_, keys):
+            target.allowedPopulatedJSONKeys = mergeUnique(target.allowedPopulatedJSONKeys, with: keys)
+            let allowedSet = Set(keys)
+            target.addedNullOnlyJSONKeys.removeAll { allowedSet.contains($0) }
         case let .relaxRequiredJSONKeys(_, keys):
             target.relaxedRequiredJSONKeys = mergeUnique(target.relaxedRequiredJSONKeys, with: keys)
         case .dropObservedJSONKeys:

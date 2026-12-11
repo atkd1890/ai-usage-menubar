@@ -128,7 +128,7 @@ enum ClaudeUsageMapper {
         let spend = ProviderParsing.object(body["spend"])
         let extraUsage = ProviderParsing.object(body["extra_usage"])
         let enabled = spend?["enabled"] as? Bool ?? extraUsage?["is_enabled"] as? Bool
-        var details = notices
+        var details = duetPromoDetails(body["maple_sundial"], now: now)
         if enabled != false, spend?["auto_reload"] as? Bool == true {
             details.append(ProviderUsageDetail(
                 id: "claude.spend.auto_reload",
@@ -143,6 +143,7 @@ enum ClaudeUsageMapper {
                 value: "Reached"
             ))
         }
+        details += notices
         return ProviderSnapshot(
             provider: .claude,
             planName: planName(credentials),
@@ -150,7 +151,7 @@ enum ClaudeUsageMapper {
             billingUsage: enabled == false ? nil : (monetarySpend(spend) ?? billingUsage(body["extra_usage"])),
             resets: resets,
             fetchedAt: now,
-            usageScope: "Shared account limits · Claude Chat & Code",
+            usageScope: "Shared account limits • Chat, Code, Cowork & Duet",
             usageDetails: details,
             prepaidBalance: money(spend?["balance"]),
             additionalUsageEnabled: enabled,
@@ -193,6 +194,9 @@ enum ClaudeUsageMapper {
                 warnings += ResponseSchemaWatch.confirmedJSONKeys(in: row, provider: .claude, endpoint: "Claude breakdown row")
             }
         }
+        if let mapleSundial = ProviderParsing.object(body["maple_sundial"]) {
+            warnings += ResponseSchemaWatch.confirmedJSONKeys(in: mapleSundial, provider: .claude, endpoint: "Claude maple_sundial")
+        }
         return ResponseSchemaWatch.deduplicated(warnings)
     }
 
@@ -209,12 +213,113 @@ enum ClaudeUsageMapper {
             guard let key = ProviderParsing.string(row["key"]), !key.isEmpty, seen.insert(key).inserted,
                   let title = ProviderParsing.string(row["display_name"]), !title.isEmpty,
                   let percent = ProviderParsing.double(row["percent"]), percent.isFinite, (0...100).contains(percent) else { return nil }
-            shares.append(ConsumptionShare(id: key, title: key == "claude_code" ? "Code" : title, percent: percent))
+            let displayTitle = switch key {
+            case "claude_code": "Code"
+            case "claude_duet": "Duet"
+            default: title
+            }
+            shares.append(ConsumptionShare(id: key, title: displayTitle, percent: percent))
         }
         let total = shares.reduce(0) { $0 + $1.percent }
         let weeklyUsed = ProviderParsing.object(body["seven_day"]).flatMap { ProviderParsing.double($0["utilization"]) }
         guard abs(total - 100) <= 1 || (total == 0 && weeklyUsed == 0) else { return nil }
         return ConsumptionBreakdown(shares: shares, asOf: asOf)
+    }
+
+    private static func duetPromoDetails(_ value: Any?, now: Date) -> [ProviderUsageDetail] {
+        guard let promo = ProviderParsing.object(value) else { return [] }
+        if promo["started"] as? Bool == false { return [] }
+        let endsAt = ProviderParsing.date(promo["ends_at"])
+        if let endsAt, endsAt <= now { return [] }
+
+        var details: [ProviderUsageDetail] = []
+        let limit = ProviderParsing.double(promo["limit_dollars"]).flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        let used: Double? = {
+            if let direct = ProviderParsing.double(promo["used_dollars"]), direct.isFinite, direct >= 0 {
+                return direct
+            }
+            if let limit, let remaining = ProviderParsing.double(promo["remaining_dollars"]), remaining.isFinite, remaining >= 0 {
+                return max(0, limit - remaining)
+            }
+            return nil
+        }()
+
+        let totalLimit = ProviderParsing.double(promo["total_limit_dollars"]).flatMap {
+            $0.isFinite && $0 > 0 && abs($0 - (limit ?? 0)) > 0.01 ? $0 : nil
+        }
+        let totalUsed = ProviderParsing.double(promo["total_used_dollars"]).flatMap {
+            $0.isFinite && $0 >= 0 ? $0 : nil
+        }
+
+        if let limit, let used {
+            let resetsAt = ProviderParsing.date(promo["resets_at"])
+            details.append(ProviderUsageDetail(
+                id: "claude.duet.promo.credits",
+                title: "Duet Promo Credits",
+                value: "\(usd(used)) / \(usd(limit))",
+                boundedProgress: BoundedCreditProgress(
+                    label: "Weekly",
+                    used: used,
+                    limit: limit,
+                    resetsAt: resetsAt,
+                    resetNote: resetsAt == nil ? nil : "Resets weekly",
+                    currencyCode: "USD",
+                    totalUsed: totalLimit != nil ? totalUsed : nil,
+                    totalLimit: totalUsed != nil ? totalLimit : nil,
+                    endsAt: endsAt
+                )
+            ))
+        }
+
+        if let dailyLimit = ProviderParsing.double(promo["daily_limit_dollars"]), dailyLimit.isFinite, dailyLimit > 0,
+           let dailyRemaining = ProviderParsing.double(promo["daily_remaining_dollars"]), dailyRemaining.isFinite, dailyRemaining >= 0 {
+            let dailyUsed = max(0, dailyLimit - dailyRemaining)
+            let dailyResetsAt = ProviderParsing.date(promo["daily_resets_at"])
+            details.append(ProviderUsageDetail(
+                id: "claude.duet.promo.daily.credits",
+                title: "Duet Promo Daily",
+                value: "\(usd(dailyUsed)) / \(usd(dailyLimit))",
+                boundedProgress: BoundedCreditProgress(
+                    label: "Daily",
+                    used: dailyUsed,
+                    limit: dailyLimit,
+                    resetsAt: dailyResetsAt,
+                    resetNote: dailyResetsAt == nil ? nil : "Resets daily",
+                    currencyCode: "USD"
+                )
+            ))
+        }
+
+        let lockedReason = ProviderParsing.string(promo["locked_reason"])
+        let state = ProviderParsing.string(promo["state"])
+        if let rawStatus = lockedReason ?? (state != "available" ? state : nil) {
+            details.append(ProviderUsageDetail(
+                id: "claude.duet.promo.status",
+                title: "Duet promo status",
+                value: ProviderParsing.titleCaseIdentifier(rawStatus)
+            ))
+        }
+
+        if let availableAgainAt = ProviderParsing.date(promo["available_again_at"]), availableAgainAt > now {
+            details.append(ProviderUsageDetail(
+                id: "claude.duet.promo.available_again",
+                title: "Duet promo available",
+                value: "",
+                targetDate: availableAgainAt
+            ))
+        }
+
+        return details
+    }
+
+    private static func usd(_ amount: Double) -> String {
+        let formatter = NumberFormatter()
+        formatter.locale = .current
+        formatter.numberStyle = .currency
+        formatter.currencyCode = "USD"
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        return formatter.string(from: NSNumber(value: amount)) ?? "\(amount)"
     }
 
     static func resetGrants(from response: HTTPResponse) -> ClaudeResetGrants? {

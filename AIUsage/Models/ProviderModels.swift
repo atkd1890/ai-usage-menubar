@@ -853,13 +853,21 @@ struct BoundedCreditProgress: Equatable, Sendable {
     let limit: Double
     let resetsAt: Date?
     let resetNote: String?
+    let currencyCode: String?
+    let totalUsed: Double?
+    let totalLimit: Double?
+    let endsAt: Date?
 
     init(
         label: String,
         used: Double,
         limit: Double,
         resetsAt: Date? = nil,
-        resetNote: String? = "No reset"
+        resetNote: String? = "No reset",
+        currencyCode: String? = nil,
+        totalUsed: Double? = nil,
+        totalLimit: Double? = nil,
+        endsAt: Date? = nil
     ) {
         self.label = label
         let clampedLimit = limit.isFinite && limit > 0 ? limit : 0
@@ -867,6 +875,16 @@ struct BoundedCreditProgress: Equatable, Sendable {
         self.used = used.isFinite ? min(max(used, 0), clampedLimit) : 0
         self.resetsAt = resetsAt
         self.resetNote = resetNote
+        self.currencyCode = currencyCode
+        if let totalLimit, totalLimit.isFinite, totalLimit > 0,
+           let totalUsed, totalUsed.isFinite {
+            self.totalLimit = totalLimit
+            self.totalUsed = min(max(totalUsed, 0), totalLimit)
+        } else {
+            self.totalLimit = nil
+            self.totalUsed = nil
+        }
+        self.endsAt = endsAt
     }
 
     func fraction(for displayMode: UsageDisplayMode) -> Double? {
@@ -876,9 +894,31 @@ struct BoundedCreditProgress: Equatable, Sendable {
     }
 
     func valueText(for displayMode: UsageDisplayMode) -> String {
+        formatPair(used: used, limit: limit, displayMode: displayMode)
+    }
+
+    func totalValueText(for displayMode: UsageDisplayMode) -> String? {
+        guard let totalUsed, let totalLimit, totalLimit > 0 else { return nil }
+        return formatPair(used: totalUsed, limit: totalLimit, displayMode: displayMode)
+    }
+
+    private func formatPair(used: Double, limit: Double, displayMode: UsageDisplayMode) -> String {
         let shown = displayMode == .used ? used : max(limit - used, 0)
         let suffix = displayMode == .used ? "used" : "left"
+        if let currencyCode {
+            return "\(Self.currency(shown, code: currencyCode)) / \(Self.currency(limit, code: currencyCode)) \(suffix)"
+        }
         return "\(QuotaWindow.formatCount(shown)) / \(QuotaWindow.formatCount(limit)) \(suffix)"
+    }
+
+    private static func currency(_ amount: Double, code: String) -> String {
+        let formatter = NumberFormatter()
+        formatter.locale = .current
+        formatter.numberStyle = .currency
+        formatter.currencyCode = code
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        return formatter.string(from: NSNumber(value: amount)) ?? "\(amount)"
     }
 }
 
@@ -922,7 +962,7 @@ struct ProviderSnapshot: Equatable, Sendable {
     var dashboardSubtitle: String? {
         if xSubscription != nil { return "Shared account limits • Grok Build & Grok" }
         switch provider {
-        case .claude: return "Shared account limits • Chat, Code & Cowork"
+        case .claude: return "Shared account limits • Chat, Code, Cowork & Duet"
         case .codex: return "Shared account limits • Codex & ChatGPT Work"
         case .cursor: return "Product usage limits • Editor, Auto & API"
         case .antigravity: return "Antigravity app limits • Gemini, Argon & 3rd-party"

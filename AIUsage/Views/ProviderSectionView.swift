@@ -592,6 +592,7 @@ private struct BoundedAdditionalBarBlock: View {
     let valueText: String
     let fraction: Double?
     let resetsAt: Date?
+    var endsAt: Date? = nil
     let resetFallbackText: String?
     let resetFallbackIcon: String
 
@@ -618,14 +619,23 @@ private struct BoundedAdditionalBarBlock: View {
             .padding(.leading, 21)
         }
 
-        if let resetsAt {
+        if resetsAt != nil || endsAt != nil {
             TimelineView(UsageMinuteSchedule(isActive: isPanelVisible)) { context in
+                let parts = [
+                    resetsAt.map { target in
+                        CompactCountdown.text(until: target, from: context.date).map { "Reset " + $0 } ?? "Resetting"
+                    },
+                    endsAt.flatMap { target in
+                        CompactCountdown.text(until: target, from: context.date).map { "Ends in " + $0 }
+                    }
+                ].compactMap { $0 }
                 HStack(spacing: 5) {
                     Image(systemName: "clock").foregroundStyle(.tertiary)
-                    Text(CompactCountdown.text(until: resetsAt, from: context.date).map { "Reset " + $0 } ?? "Resetting")
+                    Text(parts.isEmpty ? (resetFallbackText ?? "") : parts.joined(separator: " · "))
                 }
                 .font(.caption2).foregroundStyle(.secondary)
                 .padding(.leading, 21)
+                .help(endsAt.map { "Promo ends \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "")
             }
         } else if let resetFallbackText {
             HStack(spacing: 5) {
@@ -681,7 +691,15 @@ private struct AdditionalCreditsRow: View {
 
                 Spacer(minLength: 8)
 
-                if detail.boundedProgress == nil {
+                if let bounded = detail.boundedProgress {
+                    if let totalText = bounded.totalValueText(for: displayMode) {
+                        HStack(spacing: 4) {
+                            Text("Total").foregroundStyle(.secondary)
+                            Text(totalText).monospacedDigit().fontWeight(.medium)
+                        }
+                        .minimumScaleFactor(0.85)
+                    }
+                } else {
                     if segments.isEmpty {
                         let isMuted = ["N/A", "Off", "Expired"].contains(detail.value)
                         Text(detail.value)
@@ -729,6 +747,7 @@ private struct AdditionalCreditsRow: View {
                     valueText: bounded.valueText(for: displayMode),
                     fraction: bounded.fraction(for: displayMode),
                     resetsAt: bounded.resetsAt,
+                    endsAt: bounded.endsAt,
                     resetFallbackText: bounded.resetNote,
                     resetFallbackIcon: bounded.resetsAt == nil && bounded.resetNote == "No reset" ? "infinity" : "clock"
                 )
@@ -1181,6 +1200,7 @@ private enum ConsumptionShareColor {
         case "cursor", "claude_code": Color(nsColor: .systemBlue)
         case "grok-chat", "chat": Color(nsColor: .systemPurple)
         case "grok-tasks", "cowork": Color(nsColor: .systemTeal)
+        case "claude_duet": Color(nsColor: .systemOrange)
         case "other": Color(nsColor: .systemGray)
         default: Color(nsColor: .systemOrange)
         }

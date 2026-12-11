@@ -8,6 +8,7 @@ struct EndpointConfirmedSchema: Codable, Equatable, Sendable {
     var jsonKeyPrefixes: [String]
     var requiredJSONKeys: [String]
     var ephemeralJSONKeys: [String]
+    var nullOnlyJSONKeys: [String]
     var protobufTags: [Int]
     var requiredProtobufTags: [Int]
     var enums: [String: [String]]
@@ -18,6 +19,7 @@ struct EndpointConfirmedSchema: Codable, Equatable, Sendable {
         jsonKeyPrefixes: [String] = [],
         requiredJSONKeys: [String] = [],
         ephemeralJSONKeys: [String] = [],
+        nullOnlyJSONKeys: [String] = [],
         protobufTags: [Int] = [],
         requiredProtobufTags: [Int] = [],
         enums: [String: [String]] = [:],
@@ -27,6 +29,7 @@ struct EndpointConfirmedSchema: Codable, Equatable, Sendable {
         self.jsonKeyPrefixes = jsonKeyPrefixes
         self.requiredJSONKeys = requiredJSONKeys
         self.ephemeralJSONKeys = ephemeralJSONKeys
+        self.nullOnlyJSONKeys = nullOnlyJSONKeys
         self.protobufTags = protobufTags
         self.requiredProtobufTags = requiredProtobufTags
         self.enums = enums
@@ -116,11 +119,11 @@ enum ConfirmedSchemaCatalog {
 
     // MARK: - 1. Claude (OAuth & claude.ai Web)
     private static let claude = ProviderConfirmedSchema(endpoints: [
-        // Displayed: five_hour, seven_day, seven_day_sonnet, seven_day_*, extra_usage, spend, limits, cedar_ember, seven_day_breakdown.
+        // Displayed: five_hour, seven_day, seven_day_sonnet, seven_day_*, extra_usage, spend, limits, cedar_ember, seven_day_breakdown, maple_sundial.
         // Confirmed-ignored: experiment flags (amber_*, brass_thimble, cinder_cove, copper_kite, granite_teacup, harbor_lantern,
-        //   iguana_necktie, juniper_tide, maple_sundial, nimbus_quill, starry_waterfall, tangelo, wattle_ember),
+        //   iguana_necktie, juniper_tide, nimbus_quill, starry_waterfall, tangelo, wattle_ember),
         //   weekly_scoped_shares (allowance metadata), member_dashboard_available, indicator, pace, promo_credits, omelette_promotional,
-        //   message_limit, usage_credits_settings_path, usage_scopes.
+        //   message_limit, usage_credits_settings_path, usage_scopes, meter.
         "Claude": EndpointConfirmedSchema(
             jsonKeys: [
                 "five_hour", "seven_day", "seven_day_sonnet", "seven_day_opus",
@@ -128,14 +131,21 @@ enum ConfirmedSchemaCatalog {
                 "seven_day_breakdown", "extra_usage", "spend", "limits",
                 "cedar_ember", "weekly_scoped_shares", "member_dashboard_available",
                 "indicator", "pace", "promo_credits", "omelette_promotional",
-                "message_limit", "usage_credits_settings_path", "usage_scopes",
+                "message_limit", "usage_credits_settings_path", "usage_scopes", "meter",
                 "amber_cistern", "amber_cistern_offer", "amber_gauge", "amber_ladder",
                 "brass_thimble", "cinder_cove", "copper_kite", "granite_teacup",
                 "harbor_lantern", "iguana_necktie", "juniper_tide", "maple_sundial",
                 "nimbus_quill", "starry_waterfall", "tangelo", "wattle_ember"
             ],
             jsonKeyPrefixes: ["seven_day_"],
-            ephemeralJSONKeys: ["promo_credits", "omelette_promotional", "amber_cistern_offer"]
+            ephemeralJSONKeys: ["promo_credits", "omelette_promotional", "amber_cistern_offer"],
+            nullOnlyJSONKeys: [
+                "amber_cistern", "amber_cistern_offer", "amber_gauge", "amber_ladder",
+                "brass_thimble", "cinder_cove", "copper_kite", "granite_teacup",
+                "harbor_lantern", "iguana_necktie", "juniper_tide", "nimbus_quill",
+                "starry_waterfall", "tangelo", "wattle_ember", "promo_credits",
+                "omelette_promotional", "message_limit", "usage_scopes", "pace", "indicator"
+            ]
         ),
         // Displayed: utilization_precise, utilization, resets_at. Confirmed-ignored: limit_dollars, remaining_dollars, used_dollars, locked_reason.
         "Claude window": EndpointConfirmedSchema(
@@ -152,7 +162,8 @@ enum ConfirmedSchemaCatalog {
                 "is_enabled", "monthly_limit", "used_credits", "utilization",
                 "currency", "decimal_places", "credits_ever_enabled", "credits_can_pay",
                 "daily", "weekly", "disabled_reason", "spend_limit_reached", "user_disabled"
-            ]
+            ],
+            nullOnlyJSONKeys: ["daily", "weekly"]
         ),
         // Displayed: enabled, used, limit, balance, auto_reload.
         // Confirmed-ignored: can_purchase_credits, can_toggle, cap, disabled_reason, disclaimer, percent, severity, spent.
@@ -161,7 +172,8 @@ enum ConfirmedSchemaCatalog {
                 "enabled", "used", "limit", "balance", "auto_reload",
                 "can_purchase_credits", "can_toggle", "cap", "disabled_reason",
                 "disclaimer", "percent", "severity", "spent"
-            ]
+            ],
+            nullOnlyJSONKeys: ["cap", "spent"]
         ),
         // Displayed: eligible, ineligible_reason, grants.
         // Confirmed-ignored: at_limit, cooldown_until, event_props, exhausted, next_grant_id, paused_held, weekly_resets_at.
@@ -195,21 +207,38 @@ enum ConfirmedSchemaCatalog {
         "Claude breakdown row": EndpointConfirmedSchema(
             jsonKeys: ["key", "display_name", "percent", "percent_of_limit"],
             requiredJSONKeys: ["key", "percent"]
+        ),
+        // Displayed: limit_dollars, used_dollars, remaining_dollars, resets_at, daily_limit_dollars, daily_remaining_dollars, daily_resets_at,
+        //   total_used_dollars, total_limit_dollars, state, locked_reason, available_again_at, ends_at, started.
+        // Confirmed-ignored: utilization, utilization_precise, daily_limit_unsure, listed_only, terms_url.
+        "Claude maple_sundial": EndpointConfirmedSchema(
+            jsonKeys: [
+                "utilization", "utilization_precise", "resets_at", "limit_dollars",
+                "used_dollars", "remaining_dollars", "locked_reason", "state",
+                "available_again_at", "ends_at", "started", "total_used_dollars",
+                "total_limit_dollars", "daily_limit_dollars", "daily_limit_unsure",
+                "daily_remaining_dollars", "daily_resets_at", "listed_only", "terms_url"
+            ],
+            ephemeralJSONKeys: [
+                "locked_reason", "available_again_at", "daily_limit_dollars",
+                "daily_remaining_dollars", "daily_resets_at"
+            ]
         )
     ])
 
     // MARK: - 2. Codex (ChatGPT backend wham API)
     private static let codex = ProviderConfirmedSchema(endpoints: [
         // Displayed: plan_type, rate_limit, additional_rate_limits, code_review_rate_limit, credits, rate_limit_reset_credits, email.
-        // Confirmed-ignored: rate_limit_reached_type, spend_control, account_id, user_id, promo, model_usage.
+        // Confirmed-ignored: rate_limit_reached_type, spend_control, account_id, user_id, promo, model_usage, rate_limit_upsell.
         "Codex": EndpointConfirmedSchema(
             jsonKeys: [
                 "plan_type", "rate_limit", "additional_rate_limits",
                 "code_review_rate_limit", "credits", "rate_limit_reset_credits",
                 "rate_limit_reached_type", "spend_control", "email",
-                "account_id", "user_id", "promo", "model_usage"
+                "account_id", "user_id", "promo", "model_usage", "rate_limit_upsell"
             ],
-            ephemeralJSONKeys: ["promo", "rate_limit_reached_type"],
+            ephemeralJSONKeys: ["promo", "rate_limit_reached_type", "rate_limit_upsell"],
+            nullOnlyJSONKeys: ["promo"],
             enums: [
                 "plan_type": [
                     "free", "plus", "pro", "prolite", "promax", "team",
@@ -240,7 +269,8 @@ enum ConfirmedSchemaCatalog {
         ),
         // Displayed: reached (when true). Confirmed-ignored: individual_limit.
         "Codex spend_control": EndpointConfirmedSchema(
-            jsonKeys: ["individual_limit", "reached"]
+            jsonKeys: ["individual_limit", "reached"],
+            nullOnlyJSONKeys: ["individual_limit"]
         ),
         // Displayed: available_count, credits.
         // Confirmed-ignored: history_enabled, immediate_reset_purchase_eligible, total_earned_count.
@@ -392,6 +422,7 @@ enum ConfirmedSchemaCatalog {
                 "plan", "id", "userId", "createdAt", "updatedAt"
             ],
             requiredJSONKeys: ["usage"],
+            nullOnlyJSONKeys: ["complimentaryOffer", "complimentaryRedeemPage"],
             enums: [
                 "subscriptionType": ["FREE", "PLUS", "PRO", "MAX", "ULTRA", "TEAM", "ENTERPRISE"]
             ]
@@ -714,21 +745,21 @@ enum ConfirmedSchemaCatalog {
     // MARK: - 13. Antigravity
     private static let antigravity = ProviderConfirmedSchema(endpoints: [
         // Displayed: currentTier, paidTier, cloudaicompanionProject.
-        // Confirmed-ignored: allowedTiers, gcpManaged, upgradeSubscriptionUri, ineligibleTiers, userInfo.
+        // Confirmed-ignored: allowedTiers, gcpManaged, upgradeSubscriptionUri, ineligibleTiers, userInfo, isWorkspaceUser.
         "Antigravity loadCodeAssist": EndpointConfirmedSchema(
             jsonKeys: [
                 "currentTier", "allowedTiers", "cloudaicompanionProject",
                 "gcpManaged", "upgradeSubscriptionUri", "paidTier",
-                "ineligibleTiers", "userInfo"
+                "ineligibleTiers", "userInfo", "isWorkspaceUser"
             ],
             requiredJSONKeys: ["currentTier"]
         ),
         // Displayed: id, name, availableCredits.
-        // Confirmed-ignored: description, upgradeSubscriptionUri/Text/Type, privacyNotice, isDefault, usesGcpTos, userDefinedCloudaicompanionProject.
+        // Confirmed-ignored: description, upgradeSubscriptionUri/Text/Type, upgradeButtonText, privacyNotice, isDefault, usesGcpTos, userDefinedCloudaicompanionProject.
         "Antigravity paidTier": EndpointConfirmedSchema(
             jsonKeys: [
                 "id", "name", "description", "upgradeSubscriptionUri",
-                "upgradeSubscriptionText", "upgradeSubscriptionType",
+                "upgradeSubscriptionText", "upgradeSubscriptionType", "upgradeButtonText",
                 "availableCredits", "privacyNotice", "isDefault",
                 "usesGcpTos", "userDefinedCloudaicompanionProject"
             ],

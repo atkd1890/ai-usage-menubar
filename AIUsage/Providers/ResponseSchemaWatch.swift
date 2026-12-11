@@ -180,7 +180,9 @@ enum ResponseSchemaWatch {
             endpoint: endpoint,
             known: Set(schema.jsonKeys),
             knownPrefixes: schema.jsonKeyPrefixes,
-            required: requirePresent ? Set(schema.requiredJSONKeys) : []
+            required: requirePresent ? Set(schema.requiredJSONKeys) : [],
+            nullOnly: Set(schema.nullOnlyJSONKeys),
+            splitNullAdditions: true
         )
     }
 
@@ -189,7 +191,9 @@ enum ResponseSchemaWatch {
         endpoint: String,
         known: Set<String>,
         knownPrefixes: [String] = [],
-        required: Set<String> = []
+        required: Set<String> = [],
+        nullOnly: Set<String> = [],
+        splitNullAdditions: Bool = false
     ) -> [ProviderDiagnosticWarning] {
         var warnings: [ProviderDiagnosticWarning] = []
         let actualKeys = Set(object.keys)
@@ -199,14 +203,42 @@ enum ResponseSchemaWatch {
             return !knownPrefixes.contains(where: { key.hasPrefix($0) })
         }.sorted()
 
-        if !added.isEmpty {
-            let previewLines = added.map { "\($0): \(formatJSONValue(object[$0], key: $0))" }.joined(separator: "\n")
+        let addedNonNull = splitNullAdditions ? added.filter { !(object[$0] is NSNull) } : added
+        let addedNull = splitNullAdditions ? added.filter { object[$0] is NSNull } : []
+
+        if !addedNonNull.isEmpty {
+            let previewLines = addedNonNull.map { "\($0): \(formatJSONValue(object[$0], key: $0))" }.joined(separator: "\n")
             warnings.append(ProviderDiagnosticWarning(
                 id: "schema.added.\(endpoint)",
                 kind: .schemaAdded,
-                summary: added.count == 1 ? "New field in \(endpoint)" : "New fields in \(endpoint)",
+                summary: addedNonNull.count == 1 ? "New field in \(endpoint)" : "New fields in \(endpoint)",
                 detail: previewLines,
-                patch: .addJSONKeys(endpoint: endpoint, keys: added)
+                patch: .addJSONKeys(endpoint: endpoint, keys: addedNonNull)
+            ))
+        }
+
+        if !addedNull.isEmpty {
+            let previewLines = addedNull.map { "\($0): \(formatJSONValue(object[$0], key: $0))" }.joined(separator: "\n")
+            warnings.append(ProviderDiagnosticWarning(
+                id: "schema.addedNull.\(endpoint)",
+                kind: .schemaAdded,
+                summary: addedNull.count == 1 ? "New null field in \(endpoint)" : "New null fields in \(endpoint)",
+                detail: previewLines,
+                patch: .addNullOnlyJSONKeys(endpoint: endpoint, keys: addedNull)
+            ))
+        }
+
+        let populated = actualKeys.filter { key in
+            nullOnly.contains(key) && !(object[key] is NSNull)
+        }.sorted()
+        if !populated.isEmpty {
+            let previewLines = populated.map { "\($0): \(formatJSONValue(object[$0], key: $0))" }.joined(separator: "\n")
+            warnings.append(ProviderDiagnosticWarning(
+                id: "schema.populated.\(endpoint)",
+                kind: .schemaAdded,
+                summary: populated.count == 1 ? "Populated field in \(endpoint)" : "Populated fields in \(endpoint)",
+                detail: previewLines,
+                patch: .allowPopulatedJSONKeys(endpoint: endpoint, keys: populated)
             ))
         }
 

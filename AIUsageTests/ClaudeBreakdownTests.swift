@@ -45,4 +45,141 @@ final class ClaudeBreakdownTests: XCTestCase {
         zero["seven_day"] = ["utilization": 0, "resets_at": "2026-11-18T02:59:59Z"]
         XCTAssertEqual(ClaudeUsageMapper.consumptionBreakdown(zero, now: now)?.shares.first?.percent, 0)
     }
+
+    func testClaudeDuetBreakdownMapsToDuetTitleAndSubtitleIncludesDuet() throws {
+        let duetRows: [[String: Any]] = [
+            ["key": "claude_code", "display_name": "Claude Code", "percent": 50],
+            ["key": "chat", "display_name": "Chats", "percent": 30],
+            ["key": "cowork", "display_name": "Cowork", "percent": 10],
+            ["key": "claude_duet", "display_name": "Claude Duet", "percent": 10]
+        ]
+        let response = HTTPResponse(statusCode: 200, headers: [:], body: try JSONSerialization.data(withJSONObject: body(duetRows)))
+        let value = try ClaudeUsageMapper.map(response: response, credentials: ClaudeOAuth(), now: now)
+        XCTAssertEqual(value.consumptionShares.map(\.id), ["claude_code", "chat", "cowork", "claude_duet"])
+        XCTAssertEqual(value.consumptionShares.last?.title, "Duet")
+        XCTAssertEqual(value.dashboardSubtitle, "Shared account limits • Chat, Code, Cowork & Duet")
+    }
+
+    func testActiveMapleSundialMapsPromoCreditsTotalAndExpiryWithoutQuotaWindow() throws {
+        var payload = body(rows)
+        payload["maple_sundial"] = [
+            "utilization": 2.5,
+            "resets_at": "2026-11-18T02:59:59Z",
+            "limit_dollars": 500,
+            "used_dollars": 12.5,
+            "remaining_dollars": 487.5,
+            "state": "available",
+            "ends_at": "2026-12-10T07:59:59Z",
+            "started": true,
+            "total_used_dollars": 12.5,
+            "total_limit_dollars": 3500.0
+        ]
+        let response = HTTPResponse(statusCode: 200, headers: [:], body: try JSONSerialization.data(withJSONObject: payload))
+        let value = try ClaudeUsageMapper.map(response: response, credentials: ClaudeOAuth(), now: now)
+
+        XCTAssertEqual(value.windows.map(\.kind), [.weekly])
+        XCTAssertFalse(value.availableMenuBarItems.contains { $0.metric != .weekly })
+
+        let credits = try XCTUnwrap(value.usageDetails.first { $0.id == "claude.duet.promo.credits" })
+        XCTAssertEqual(credits.title, "Duet Promo Credits")
+        let progress = try XCTUnwrap(credits.boundedProgress)
+        XCTAssertEqual(progress.currencyCode, "USD")
+        XCTAssertEqual(progress.used, 12.5, accuracy: 0.001)
+        XCTAssertEqual(progress.limit, 500, accuracy: 0.001)
+        XCTAssertNotNil(progress.resetsAt)
+        XCTAssertTrue(progress.valueText(for: .used).hasSuffix("used"))
+        XCTAssertTrue(progress.valueText(for: .remaining).hasSuffix("left"))
+        XCTAssertTrue(progress.valueText(for: .used).contains("12.50"))
+        XCTAssertTrue(progress.valueText(for: .remaining).contains("487.50"))
+
+        XCTAssertEqual(try XCTUnwrap(progress.totalUsed), 12.5, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(progress.totalLimit), 3500, accuracy: 0.001)
+        XCTAssertNotNil(progress.endsAt)
+        let totalUsedText = try XCTUnwrap(progress.totalValueText(for: .used))
+        XCTAssertTrue(totalUsedText.contains("12.50"))
+        XCTAssertTrue(totalUsedText.contains("3,500.00"))
+        XCTAssertTrue(totalUsedText.hasSuffix("used"))
+        let totalLeftText = try XCTUnwrap(progress.totalValueText(for: .remaining))
+        XCTAssertTrue(totalLeftText.contains("3,487.50"))
+        XCTAssertTrue(totalLeftText.contains("3,500.00"))
+        XCTAssertTrue(totalLeftText.hasSuffix("left"))
+
+        XCTAssertNil(value.usageDetails.first { $0.id == "claude.duet.promo.total" })
+        XCTAssertNil(value.usageDetails.first { $0.id == "claude.duet.promo.ends" })
+    }
+
+    func testMapleSundialZeroAndExhaustedStates() throws {
+        var zeroPayload = body(rows)
+        zeroPayload["maple_sundial"] = [
+            "limit_dollars": 500,
+            "used_dollars": 0,
+            "remaining_dollars": 500,
+            "state": "available",
+            "started": true,
+            "ends_at": "2026-12-10T07:59:59Z"
+        ]
+        let zeroResp = HTTPResponse(statusCode: 200, headers: [:], body: try JSONSerialization.data(withJSONObject: zeroPayload))
+        let zeroSnapshot = try ClaudeUsageMapper.map(response: zeroResp, credentials: ClaudeOAuth(), now: now)
+        let zeroProgress = try XCTUnwrap(zeroSnapshot.usageDetails.first { $0.id == "claude.duet.promo.credits" }?.boundedProgress)
+        XCTAssertEqual(zeroProgress.used, 0, accuracy: 0.001)
+        XCTAssertEqual(zeroProgress.limit, 500, accuracy: 0.001)
+
+        var exhaustedPayload = body(rows)
+        exhaustedPayload["maple_sundial"] = [
+            "limit_dollars": 500,
+            "used_dollars": 500,
+            "remaining_dollars": 0,
+            "state": "exhausted",
+            "started": true,
+            "ends_at": "2026-12-10T07:59:59Z"
+        ]
+        let exhaustedResp = HTTPResponse(statusCode: 200, headers: [:], body: try JSONSerialization.data(withJSONObject: exhaustedPayload))
+        let exhaustedSnapshot = try ClaudeUsageMapper.map(response: exhaustedResp, credentials: ClaudeOAuth(), now: now)
+        let exhaustedProgress = try XCTUnwrap(exhaustedSnapshot.usageDetails.first { $0.id == "claude.duet.promo.credits" }?.boundedProgress)
+        XCTAssertEqual(exhaustedProgress.used, 500, accuracy: 0.001)
+        XCTAssertEqual(exhaustedProgress.fraction(for: .remaining), 0)
+        XCTAssertEqual(exhaustedSnapshot.usageDetails.first { $0.id == "claude.duet.promo.status" }?.value, "Exhausted")
+    }
+
+    func testMapleSundialDailyCapLockedStatusAndAvailableAgain() throws {
+        var payload = body(rows)
+        payload["maple_sundial"] = [
+            "limit_dollars": 500,
+            "used_dollars": 75,
+            "remaining_dollars": 425,
+            "daily_limit_dollars": 75,
+            "daily_remaining_dollars": 0,
+            "daily_resets_at": "2026-11-12T12:00:00Z",
+            "locked_reason": "daily_limit_reached",
+            "state": "locked",
+            "available_again_at": "2026-11-12T12:00:00Z",
+            "started": true,
+            "ends_at": "2026-12-10T07:59:59Z"
+        ]
+        let response = HTTPResponse(statusCode: 200, headers: [:], body: try JSONSerialization.data(withJSONObject: payload))
+        let value = try ClaudeUsageMapper.map(response: response, credentials: ClaudeOAuth(), now: now)
+
+        let daily = try XCTUnwrap(value.usageDetails.first { $0.id == "claude.duet.promo.daily.credits" }?.boundedProgress)
+        XCTAssertEqual(daily.used, 75, accuracy: 0.001)
+        XCTAssertEqual(daily.limit, 75, accuracy: 0.001)
+        XCTAssertEqual(daily.currencyCode, "USD")
+        XCTAssertNotNil(daily.resetsAt)
+
+        XCTAssertEqual(value.usageDetails.first { $0.id == "claude.duet.promo.status" }?.value, "Daily Limit Reached")
+        XCTAssertNotNil(value.usageDetails.first { $0.id == "claude.duet.promo.available_again" }?.targetDate)
+    }
+
+    func testMapleSundialExpiredNotStartedOrNullProducesNoPromoDetails() throws {
+        for candidate: Any in [
+            NSNull(),
+            ["started": false, "limit_dollars": 500, "used_dollars": 0, "ends_at": "2026-12-10T07:59:59Z"],
+            ["started": true, "limit_dollars": 500, "used_dollars": 0, "ends_at": "2026-11-11T00:00:00Z"]
+        ] {
+            var payload = body(rows)
+            payload["maple_sundial"] = candidate
+            let response = HTTPResponse(statusCode: 200, headers: [:], body: try JSONSerialization.data(withJSONObject: payload))
+            let value = try ClaudeUsageMapper.map(response: response, credentials: ClaudeOAuth(), now: now)
+            XCTAssertFalse(value.usageDetails.contains { $0.id.hasPrefix("claude.duet.promo.") })
+        }
+    }
 }

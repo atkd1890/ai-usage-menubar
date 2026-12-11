@@ -446,10 +446,33 @@ final class ResponseSchemaWatchTests: XCTestCase {
                 "window_started_at": "2027-01-10T03:00:00Z",
                 "rows": [
                   {"key": "claude_code", "display_name": "Claude Code", "percent": 40, "percent_of_limit": 1},
-                  {"key": "cowork", "display_name": "Cowork", "percent": 60, "percent_of_limit": 2}
+                  {"key": "cowork", "display_name": "Cowork", "percent": 45, "percent_of_limit": 2},
+                  {"key": "claude_duet", "display_name": "Claude Duet", "percent": 15, "percent_of_limit": 1}
                 ]
               },
               "limits": [{"group": "weekly", "is_active": true, "kind": "weekly_all", "percent": 3, "resets_at": "2027-01-17T03:00:00Z", "scope": null, "severity": "normal"}],
+              "meter": {"show_from": 70.0, "warning": 75.0, "critical": 90.0},
+              "maple_sundial": {
+                "utilization": 1.5,
+                "utilization_precise": null,
+                "resets_at": "2027-01-17T03:00:00Z",
+                "limit_dollars": 500,
+                "used_dollars": 7.5,
+                "remaining_dollars": 492.5,
+                "locked_reason": null,
+                "state": "available",
+                "available_again_at": null,
+                "ends_at": "2027-02-01T07:59:59Z",
+                "started": true,
+                "total_used_dollars": 7.5,
+                "total_limit_dollars": 3500.0,
+                "daily_limit_dollars": null,
+                "daily_limit_unsure": false,
+                "daily_remaining_dollars": null,
+                "daily_resets_at": null,
+                "listed_only": false,
+                "terms_url": "https://support.claude.com/articles/18709048"
+              },
               "extra_usage": {"is_enabled": false, "credits_ever_enabled": true, "daily": null, "weekly": null, "spend_limit_reached": false, "user_disabled": true},
               "spend": {"enabled": false, "percent": 0, "severity": "normal", "spent": null, "used": {"amount_minor": 0, "currency": "USD", "exponent": 2}},
               "cedar_ember": {
@@ -935,5 +958,129 @@ final class ResponseSchemaWatchTests: XCTestCase {
         }
         let observed = collector.observedEndpoints(for: .kimi)
         XCTAssertEqual(observed["Kimi balance"], ["amountUsedRatio", "expireTime", "feature", "unit"])
+    }
+
+    func testBaselineNullOnlyKeysStaySilentWhenNullAndWarnWhenPopulated() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("schema-null-only-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fileURL = dir.appendingPathComponent("confirmed-schemas.json")
+
+        let store = ConfirmedSchemaStore(fileURL: fileURL)
+        let nullPayload: [String: Any] = ["amber_cistern": NSNull()]
+        XCTAssertTrue(
+            ResponseSchemaWatch.confirmedJSONKeys(
+                in: nullPayload,
+                provider: .claude,
+                endpoint: "Claude",
+                store: store
+            ).isEmpty
+        )
+
+        let populatedPayload: [String: Any] = ["amber_cistern": ["limit": 100]]
+        let warnings = ResponseSchemaWatch.confirmedJSONKeys(
+            in: populatedPayload,
+            provider: .claude,
+            endpoint: "Claude",
+            store: store
+        )
+        XCTAssertEqual(warnings.count, 1)
+        XCTAssertEqual(warnings.first?.id, "schema.populated.Claude")
+        XCTAssertEqual(warnings.first?.patch, .allowPopulatedJSONKeys(endpoint: "Claude", keys: ["amber_cistern"]))
+
+        store.confirm(warnings: warnings, for: .claude)
+        XCTAssertTrue(
+            ResponseSchemaWatch.confirmedJSONKeys(
+                in: populatedPayload,
+                provider: .claude,
+                endpoint: "Claude",
+                store: store
+            ).isEmpty
+        )
+
+        let reloaded = ConfirmedSchemaStore(fileURL: fileURL)
+        XCTAssertTrue(
+            ResponseSchemaWatch.confirmedJSONKeys(
+                in: populatedPayload,
+                provider: .claude,
+                endpoint: "Claude",
+                store: reloaded
+            ).isEmpty
+        )
+    }
+
+    func testNewlyAddedNullKeyWarnsAndLaterPopulatedKeyRewarns() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("schema-new-null-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fileURL = dir.appendingPathComponent("confirmed-schemas.json")
+
+        let store = ConfirmedSchemaStore(fileURL: fileURL)
+        let initialNull: [String: Any] = ["plan_type": "plus", "future_experiment": NSNull()]
+        let firstWarnings = ResponseSchemaWatch.confirmedJSONKeys(
+            in: initialNull,
+            provider: .codex,
+            endpoint: "Codex",
+            store: store
+        )
+        XCTAssertEqual(firstWarnings.count, 1)
+        XCTAssertEqual(firstWarnings.first?.id, "schema.addedNull.Codex")
+        XCTAssertEqual(firstWarnings.first?.patch, .addNullOnlyJSONKeys(endpoint: "Codex", keys: ["future_experiment"]))
+
+        store.confirm(warnings: firstWarnings, for: .codex)
+        XCTAssertTrue(
+            ResponseSchemaWatch.confirmedJSONKeys(
+                in: initialNull,
+                provider: .codex,
+                endpoint: "Codex",
+                store: store
+            ).isEmpty
+        )
+
+        let populatedLater: [String: Any] = ["plan_type": "plus", "future_experiment": ["enabled": true]]
+        let reloaded = ConfirmedSchemaStore(fileURL: fileURL)
+        let secondWarnings = ResponseSchemaWatch.confirmedJSONKeys(
+            in: populatedLater,
+            provider: .codex,
+            endpoint: "Codex",
+            store: reloaded
+        )
+        XCTAssertEqual(secondWarnings.count, 1)
+        XCTAssertEqual(secondWarnings.first?.id, "schema.populated.Codex")
+        XCTAssertEqual(secondWarnings.first?.patch, .allowPopulatedJSONKeys(endpoint: "Codex", keys: ["future_experiment"]))
+    }
+
+    func testLegacyConfirmedSchemasJSONDecodesWithoutNullOnlyOverrideFields() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("schema-legacy-decode-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fileURL = dir.appendingPathComponent("confirmed-schemas.json")
+
+        let legacyJSON = """
+        {
+          "schemaVersion": 1,
+          "providers": {
+            "codex": {
+              "updatedAt": "2026-12-06T07:49:41Z",
+              "endpoints": {
+                "Codex": {
+                  "addedJSONKeys": ["custom_legacy_key"],
+                  "relaxedRequiredJSONKeys": [],
+                  "addedProtobufTags": [],
+                  "relaxedRequiredProtobufTags": [],
+                  "addedEnums": {},
+                  "acknowledgedNotices": []
+                }
+              }
+            }
+          }
+        }
+        """
+        try Data(legacyJSON.utf8).write(to: fileURL)
+
+        let store = ConfirmedSchemaStore(fileURL: fileURL)
+        let schema = store.effectiveSchema(for: .codex, endpoint: "Codex")
+        XCTAssertTrue(schema.jsonKeys.contains("custom_legacy_key"))
+        XCTAssertTrue(schema.nullOnlyJSONKeys.contains("promo"))
     }
 }
