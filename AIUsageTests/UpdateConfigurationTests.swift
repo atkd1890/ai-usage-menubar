@@ -22,16 +22,16 @@ final class UpdateConfigurationTests: XCTestCase {
     }
 
     func testUpstreamNoticeHidesSyncedCommitAndFormatsShortSHAForNewerCommits() {
-        XCTAssertEqual(UpdateController.syncedUpstreamCommit, "8e79719e44c738f62bea168695ebe88514febf6c")
+        XCTAssertEqual(UpdateController.syncedUpstreamCommit, "718a9c3daed74b959d7cce7a236f11141e30ec26")
 
         let invalidOrSynced = [
             nil,
             "",
             "   ",
             "0.5.0",
-            "8e79719",
-            "8e79719e44c738f62bea168695ebe88514febf6c",
-            "8E79719E44C738F62BEA168695EBE88514FEBF6C",
+            "718a9c3",
+            "718a9c3daed74b959d7cce7a236f11141e30ec26",
+            "718A9C3DAED74B959D7CCE7A236F11141E30EC26",
             "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
             "abcdef0123456789abcdef0123456789abcdef0",
         ]
@@ -55,9 +55,9 @@ final class UpdateConfigurationTests: XCTestCase {
     func testCommitParserAcceptsPlainSHAAndJSONResponses() {
         XCTAssertEqual(
             UpdateController.parseLatestUpstreamCommit(
-                from: Data("  8E79719E44C738F62BEA168695EBE88514FEBF6C \n".utf8)
+                from: Data("  718A9C3DAED74B959D7CCE7A236F11141E30EC26 \n".utf8)
             ),
-            "8e79719e44c738f62bea168695ebe88514febf6c"
+            "718a9c3daed74b959d7cce7a236f11141e30ec26"
         )
         XCTAssertEqual(
             UpdateController.parseLatestUpstreamCommit(
@@ -67,7 +67,7 @@ final class UpdateConfigurationTests: XCTestCase {
         )
 
         XCTAssertNil(UpdateController.parseLatestUpstreamCommit(from: Data()))
-        XCTAssertNil(UpdateController.parseLatestUpstreamCommit(from: Data("8e79719".utf8)))
+        XCTAssertNil(UpdateController.parseLatestUpstreamCommit(from: Data("718a9c3".utf8)))
         XCTAssertNil(UpdateController.parseLatestUpstreamCommit(from: Data("not-a-sha".utf8)))
         XCTAssertNil(UpdateController.parseLatestUpstreamCommit(from: Data(#"{"sha":"invalid"}"#.utf8)))
         XCTAssertNil(UpdateController.parseLatestUpstreamCommit(from: Data("{broken".utf8)))

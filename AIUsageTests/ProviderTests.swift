@@ -2,14 +2,95 @@ import XCTest
 @testable import AIUsage
 
 final class ProviderTests: XCTestCase {
-    func testClaudeRetriesOnceAfter401AndPersistsRotation() async throws {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let oauth = ClaudeOAuth(
-            accessToken: "old-access",
+    func testClaudeExpiredLoginWaitsAndIsReadOnceClaudeCodeRenewsIt() async throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let date = MutableDateProvider(start)
+        let expiredOAuth = ClaudeOAuth(
+            accessToken: "expired-access",
             refreshToken: "old-refresh",
-            expiresAt: (now.timeIntervalSince1970 + 3_600) * 1_000,
+            expiresAt: (start.timeIntervalSince1970 - 60) * 1_000,
             subscriptionType: "pro",
             rateLimitTier: "max_20x",
+            scopes: ["user:profile"]
+        )
+        let keychain = MemoryKeychain(currentUser: [
+            "Claude Code-credentials":
+                encodedJSON(ClaudeCredentialsDocument(claudeAiOauth: expiredOAuth))
+        ])
+        let http = MockHTTPClient([
+            httpResponse(json: """
+            {"five_hour": {"utilization": 31, "resets_at": 1800003600}}
+            """)
+        ])
+        let provider = ClaudeProvider(
+            authStore: ClaudeAuthStore(
+                environment: MockEnvironment(),
+                files: MemoryFiles(),
+                keychain: keychain,
+                dateProvider: date
+            ),
+            client: ClaudeUsageClient(http: http),
+            dateProvider: date
+        )
+
+        do {
+            _ = try await provider.fetch()
+            XCTFail("Expected waitingForRenewal")
+        } catch let failure as ProviderFailure {
+            XCTAssertEqual(failure, ClaudeProvider.waitingForRenewal)
+        }
+        let requestsBefore = await http.capturedRequests()
+        XCTAssertTrue(requestsBefore.isEmpty)
+
+        // Login without refreshToken asks to re-authenticate instead of waiting.
+        let noRefresh = ClaudeOAuth(
+            accessToken: "expired-no-refresh",
+            refreshToken: nil,
+            expiresAt: (start.timeIntervalSince1970 - 60) * 1_000,
+            subscriptionType: "pro",
+            rateLimitTier: nil,
+            scopes: ["user:profile"]
+        )
+        try keychain.writeGenericPasswordForCurrentUser(
+            service: "Claude Code-credentials",
+            value: encodedJSON(ClaudeCredentialsDocument(claudeAiOauth: noRefresh))
+        )
+        do {
+            _ = try await provider.fetch()
+            XCTFail("Expected authentication failure")
+        } catch let failure as ProviderFailure {
+            XCTAssertEqual(failure.kind, .authentication)
+            XCTAssertEqual(failure.message, "Token expired. Run `claude` to log in again.")
+        }
+
+        // Once Claude Code writes a renewed token, it is read immediately.
+        let renewed = ClaudeOAuth(
+            accessToken: "renewed-access",
+            refreshToken: "new-refresh",
+            expiresAt: (start.timeIntervalSince1970 + 3_600) * 1_000,
+            subscriptionType: "pro",
+            rateLimitTier: "max_20x",
+            scopes: ["user:profile"]
+        )
+        try keychain.writeGenericPasswordForCurrentUser(
+            service: "Claude Code-credentials",
+            value: encodedJSON(ClaudeCredentialsDocument(claudeAiOauth: renewed))
+        )
+        let snapshot = try await provider.fetch()
+        XCTAssertEqual(snapshot.sessionWindow?.usedPercent, 31)
+        let requestsAfter = await http.capturedRequests()
+        XCTAssertEqual(requestsAfter.map(\.url), [ClaudeAuthStore.usageWithResetGrantsURL])
+    }
+
+    func testClaudeWaitsForClaudeCodeAfter401Or403AndCachesRejectionFor15Minutes() async throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let date = MutableDateProvider(start)
+        let oauth = ClaudeOAuth(
+            accessToken: "revoked-access",
+            refreshToken: "refresh",
+            expiresAt: (start.timeIntervalSince1970 + 3_600) * 1_000,
+            subscriptionType: "pro",
+            rateLimitTier: nil,
             scopes: ["user:profile"]
         )
         let keychain = MemoryKeychain(currentUser: [
@@ -18,50 +99,49 @@ final class ProviderTests: XCTestCase {
         ])
         let http = MockHTTPClient([
             httpResponse(401),
-            httpResponse(json: """
-            {
-              "access_token": "new-access",
-              "refresh_token": "new-refresh",
-              "expires_in": 3600
-            }
-            """),
-            httpResponse(json: """
-            {"five_hour": {"utilization": 31, "resets_at": 1800003600}}
-            """)
+            httpResponse(json: #"{"five_hour":{"utilization":18}}"#)
         ])
-        let date = FixedDateProvider(value: now)
-        let store = ClaudeAuthStore(
-            environment: MockEnvironment(),
-            files: MemoryFiles(),
-            keychain: keychain,
-            dateProvider: date
-        )
         let provider = ClaudeProvider(
-            authStore: store,
+            authStore: ClaudeAuthStore(
+                environment: MockEnvironment(),
+                files: MemoryFiles(),
+                keychain: keychain,
+                dateProvider: date
+            ),
             client: ClaudeUsageClient(http: http),
             dateProvider: date
         )
 
-        let snapshot = try await provider.fetch()
+        for _ in 0..<2 {
+            do {
+                _ = try await provider.fetch()
+                XCTFail("Expected waitingForRenewal")
+            } catch let failure as ProviderFailure {
+                XCTAssertEqual(failure, ClaudeProvider.waitingForRenewal)
+            }
+            date.advance(by: 60)
+        }
+        // Only 1 HTTP request was sent; the second call hit the 15-minute rejection cache.
+        let requestsDuringCache = await http.capturedRequests()
+        XCTAssertEqual(requestsDuringCache.count, 1)
 
-        XCTAssertEqual(snapshot.sessionWindow?.usedPercent, 31)
-        let requests = await http.capturedRequests()
-        // The first read of a session also takes the hourly reset grants.
-        XCTAssertEqual(requests.map(\.url), [
-            ClaudeAuthStore.usageWithResetGrantsURL,
-            ClaudeAuthStore.refreshURL,
-            ClaudeAuthStore.usageWithResetGrantsURL
-        ])
-        XCTAssertEqual(
-            requests[0].headers["User-Agent"],
-            ClaudeUsageClient.userAgent
+        // Replacing the token reads at once without waiting out the 15-minute cache.
+        let fresh = ClaudeOAuth(
+            accessToken: "fresh-access",
+            refreshToken: "refresh-2",
+            expiresAt: (start.timeIntervalSince1970 + 3_600) * 1_000,
+            subscriptionType: "pro",
+            rateLimitTier: nil,
+            scopes: ["user:profile"]
         )
-        let saved = try XCTUnwrap(keychain.currentValue(service: "Claude Code-credentials"))
-        let savedDocument = try XCTUnwrap(
-            ProviderParsing.decodeWithHexFallback(saved, as: ClaudeCredentialsDocument.self)
+        try keychain.writeGenericPasswordForCurrentUser(
+            service: "Claude Code-credentials",
+            value: encodedJSON(ClaudeCredentialsDocument(claudeAiOauth: fresh))
         )
-        XCTAssertEqual(savedDocument.claudeAiOauth?.accessToken, "new-access")
-        XCTAssertEqual(savedDocument.claudeAiOauth?.refreshToken, "new-refresh")
+        let snapshot = try await provider.fetch()
+        XCTAssertEqual(snapshot.sessionWindow?.usedPercent, 18)
+        let requestsAfterReplace = await http.capturedRequests()
+        XCTAssertEqual(requestsAfterReplace.count, 2)
     }
 
     func testClaudeCooldownSkipsSecondRequestAfter429() async {
@@ -243,40 +323,37 @@ final class ProviderTests: XCTestCase {
         XCTAssertEqual(requests.count, 1)
     }
 
-    func testClaudeStopsAfterSecondCredentialChangeWithoutProbingStaleCandidates() async {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        @Sendable func oauth(token: String, expiresAtOffset: TimeInterval = 3_600) -> ClaudeOAuth {
-            ClaudeOAuth(
-                accessToken: token,
-                refreshToken: "refresh-\(token)",
-                expiresAt: (now.timeIntervalSince1970 + expiresAtOffset) * 1_000,
-                subscriptionType: "pro",
-                rateLimitTier: nil,
-                scopes: ["user:profile"]
-            )
-        }
-
+    func testClaudeStaleFallbackCopyDoesNotResetActiveReading() async throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let date = MutableDateProvider(start)
+        let keychainOAuth = ClaudeOAuth(
+            accessToken: "kc-active",
+            refreshToken: "kc-refresh",
+            expiresAt: (start.timeIntervalSince1970 + 3_600) * 1_000,
+            subscriptionType: "pro",
+            rateLimitTier: nil,
+            scopes: ["user:profile"]
+        )
+        let expiredFileOAuth = ClaudeOAuth(
+            accessToken: "file-expired",
+            refreshToken: "file-refresh",
+            expiresAt: (start.timeIntervalSince1970 - 60) * 1_000,
+            subscriptionType: "pro",
+            rateLimitTier: nil,
+            scopes: ["user:profile"]
+        )
         let keychain = MemoryKeychain(currentUser: [
             "Claude Code-credentials":
-                encodedJSON(ClaudeCredentialsDocument(claudeAiOauth: oauth(token: "kc-1")))
+                encodedJSON(ClaudeCredentialsDocument(claudeAiOauth: keychainOAuth))
         ])
-        // Second candidate whose token needs refresh: if probed after the second
-        // generation change, it would trigger a refresh request.
         let files = MemoryFiles([
             "~/.claude/.credentials.json":
-                encodedJSON(ClaudeCredentialsDocument(claudeAiOauth: oauth(token: "file-stale", expiresAtOffset: 60)))
+                encodedJSON(ClaudeCredentialsDocument(claudeAiOauth: expiredFileOAuth))
         ])
-        let http = MutatingHTTPClient { index, _ in
-            let nextToken = "kc-\(index + 2)"
-            try? keychain.writeGenericPasswordForCurrentUser(
-                service: "Claude Code-credentials",
-                value: encodedJSON(ClaudeCredentialsDocument(claudeAiOauth: oauth(token: nextToken)))
-            )
-            return httpResponse(json: """
-            {"five_hour": {"utilization": 12, "resets_at": 1800003600}}
-            """)
-        }
-        let date = FixedDateProvider(value: now)
+        let http = MockHTTPClient([
+            httpResponse(json: #"{"five_hour":{"utilization":22}}"#),
+            httpResponse(json: #"{"five_hour":{"utilization":99}}"#)
+        ])
         let provider = ClaudeProvider(
             authStore: ClaudeAuthStore(
                 environment: MockEnvironment(),
@@ -288,36 +365,28 @@ final class ProviderTests: XCTestCase {
             dateProvider: date
         )
 
+        let first = try await provider.fetch()
+        XCTAssertEqual(first.sessionWindow?.usedPercent, 22)
+
+        // Even if the keychain temporarily disappears and only the expired file
+        // copy is probed, returning the keychain login keeps its active reading
+        // within the 15-minute window instead of re-reading.
+        try keychain.writeGenericPasswordForCurrentUser(service: "Claude Code-credentials", value: "{}")
         do {
             _ = try await provider.fetch()
-            XCTFail("Expected transient credentialsChanged failure")
+            XCTFail("Expected waitingForRenewal")
         } catch let failure as ProviderFailure {
-            XCTAssertEqual(failure.kind, .transient)
-            XCTAssertEqual(failure.message, "Claude's login changed while refreshing. Try again.")
-        } catch {
-            XCTFail("Unexpected error: \(error)")
+            XCTAssertEqual(failure, ClaudeProvider.waitingForRenewal)
         }
 
+        try keychain.writeGenericPasswordForCurrentUser(
+            service: "Claude Code-credentials",
+            value: encodedJSON(ClaudeCredentialsDocument(claudeAiOauth: keychainOAuth))
+        )
+        date.advance(by: 60)
+        let second = try await provider.fetch()
+        XCTAssertEqual(second.sessionWindow?.usedPercent, 22)
         let requests = await http.capturedRequests()
-        XCTAssertEqual(requests.count, 2)
-    }
-}
-
-private actor MutatingHTTPClient: HTTPClient {
-    private let handler: @Sendable (Int, HTTPRequest) -> HTTPResponse
-    private var requests: [HTTPRequest] = []
-
-    init(handler: @escaping @Sendable (Int, HTTPRequest) -> HTTPResponse) {
-        self.handler = handler
-    }
-
-    func send(_ request: HTTPRequest) async throws -> HTTPResponse {
-        let index = requests.count
-        requests.append(request)
-        return handler(index, request)
-    }
-
-    func capturedRequests() -> [HTTPRequest] {
-        requests
+        XCTAssertEqual(requests.count, 1)
     }
 }
