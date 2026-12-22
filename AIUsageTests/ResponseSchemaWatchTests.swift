@@ -1083,4 +1083,74 @@ final class ResponseSchemaWatchTests: XCTestCase {
         XCTAssertTrue(schema.jsonKeys.contains("custom_legacy_key"))
         XCTAssertTrue(schema.nullOnlyJSONKeys.contains("promo"))
     }
+
+    func testConfirmedRecentProviderSchemaUpdatesAndEphemeralKeys() {
+        let store = ConfirmedSchemaStore(fileURL: nil)
+
+        // 1. Grok / X Subscription sand: oneTapTopUp is confirmed-ignored & ephemeral
+        let sandWarnings = ResponseSchemaWatch.confirmedJSONKeys(
+            in: [
+                "isUnified": true,
+                "usagePercent": 2.0,
+                "oneTapTopUp": ["ineligibleReason": "INELIGIBLE_REASON_CLIENT_UNSUPPORTED"]
+            ],
+            provider: .cursor,
+            endpoint: "X Subscription sand",
+            store: store
+        )
+        XCTAssertTrue(sandWarnings.isEmpty)
+
+        // 2. Antigravity bucket: dropping ephemeral description does not warn across observations
+        _ = store.observe(
+            provider: .antigravity,
+            accountKey: "ag-acct",
+            planName: "Google AI Pro",
+            endpoints: ["Antigravity bucket": ["bucketId", "displayName", "description", "remainingFraction", "resetTime", "window"]]
+        )
+        for _ in 0..<3 {
+            let warnings = store.observe(
+                provider: .antigravity,
+                accountKey: "ag-acct",
+                planName: "Google AI Pro",
+                endpoints: ["Antigravity bucket": ["bucketId", "displayName", "remainingFraction", "resetTime", "window"]]
+            )
+            XCTAssertTrue(warnings.isEmpty)
+        }
+
+        // 3. Buddy summary: dropping ephemeral ProTrialStatus does not warn across observations
+        _ = store.observe(
+            provider: .buddy,
+            accountKey: "buddy-acct",
+            planName: "Free",
+            endpoints: ["Buddy summary": ["CreditGroups", "IsPaidUser", "Packages", "ProTrialStatus", "TotalCredits"]]
+        )
+        for _ in 0..<3 {
+            let warnings = store.observe(
+                provider: .buddy,
+                accountKey: "buddy-acct",
+                planName: "Free",
+                endpoints: ["Buddy summary": ["CreditGroups", "IsPaidUser", "Packages", "TotalCredits"]]
+            )
+            XCTAssertTrue(warnings.isEmpty)
+        }
+    }
+
+    func testMiniMaxTokenPlanCreditOmittingAPIKeyDoesNotWarn() {
+        let store = ConfirmedSchemaStore(fileURL: nil)
+        _ = store.observe(
+            provider: .minimax,
+            accountKey: "minimax-acct",
+            planName: "Token Plan",
+            endpoints: ["MiniMax tokenPlanCredit": ["api_key", "balance_breakdown", "remaining_credits", "total_credits", "used_credits"]]
+        )
+        for _ in 0..<3 {
+            let warnings = store.observe(
+                provider: .minimax,
+                accountKey: "minimax-acct",
+                planName: "Token Plan",
+                endpoints: ["MiniMax tokenPlanCredit": ["balance_breakdown", "remaining_credits", "total_credits", "used_credits"]]
+            )
+            XCTAssertTrue(warnings.isEmpty)
+        }
+    }
 }

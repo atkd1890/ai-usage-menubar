@@ -128,7 +128,8 @@ enum ClaudeUsageMapper {
         let spend = ProviderParsing.object(body["spend"])
         let extraUsage = ProviderParsing.object(body["extra_usage"])
         let enabled = spend?["enabled"] as? Bool ?? extraUsage?["is_enabled"] as? Bool
-        var details = duetPromoDetails(body["maple_sundial"], now: now)
+        var details = oneTimeCreditDetails(body["harbor_lantern"], now: now)
+        details += duetPromoDetails(body["maple_sundial"], now: now)
         if enabled != false, spend?["auto_reload"] as? Bool == true {
             details.append(ProviderUsageDetail(
                 id: "claude.spend.auto_reload",
@@ -196,6 +197,13 @@ enum ClaudeUsageMapper {
         }
         if let mapleSundial = ProviderParsing.object(body["maple_sundial"]) {
             warnings += ResponseSchemaWatch.confirmedJSONKeys(in: mapleSundial, provider: .claude, endpoint: "Claude maple_sundial")
+        }
+        if let harborLantern = ProviderParsing.object(body["harbor_lantern"]) {
+            warnings += ResponseSchemaWatch.confirmedJSONKeys(
+                in: harborLantern,
+                provider: .claude,
+                endpoint: "Claude harbor_lantern"
+            )
         }
         return ResponseSchemaWatch.deduplicated(warnings)
     }
@@ -306,6 +314,51 @@ enum ClaudeUsageMapper {
                 title: "Duet promo available",
                 value: "",
                 targetDate: availableAgainAt
+            ))
+        }
+
+        return details
+    }
+
+    private static func oneTimeCreditDetails(_ value: Any?, now: Date) -> [ProviderUsageDetail] {
+        guard let credit = ProviderParsing.object(value) else { return [] }
+        let expiresAt = ProviderParsing.date(credit["resets_at"])
+        if let expiresAt, expiresAt <= now { return [] }
+
+        let limit = ProviderParsing.double(credit["limit_dollars"]).flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        let used: Double? = {
+            if let direct = ProviderParsing.double(credit["used_dollars"]), direct.isFinite, direct >= 0 {
+                return direct
+            }
+            if let limit, let remaining = ProviderParsing.double(credit["remaining_dollars"]), remaining.isFinite, remaining >= 0 {
+                return max(0, limit - remaining)
+            }
+            return nil
+        }()
+
+        var details: [ProviderUsageDetail] = []
+        if let limit, let used {
+            details.append(ProviderUsageDetail(
+                id: "claude.one_time.credits",
+                title: "One-time Credit",
+                value: "\(usd(used)) / \(usd(limit))",
+                boundedProgress: BoundedCreditProgress(
+                    label: "One-time",
+                    used: used,
+                    limit: limit,
+                    resetsAt: nil,
+                    resetNote: "One-time credit",
+                    currencyCode: "USD",
+                    endsAt: expiresAt
+                )
+            ))
+        }
+
+        if let lockedReason = ProviderParsing.string(credit["locked_reason"]), !lockedReason.isEmpty {
+            details.append(ProviderUsageDetail(
+                id: "claude.one_time_credit.status",
+                title: "One-time credit status",
+                value: ProviderParsing.titleCaseIdentifier(lockedReason)
             ))
         }
 

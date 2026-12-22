@@ -188,7 +188,7 @@ actor BuddyProvider: UsageProvider {
         if let groups = data["CreditGroups"] as? [[String: Any]] {
             for group in groups {
                 warnings += ResponseSchemaWatch.confirmedJSONKeys(in: group, provider: .buddy, endpoint: "Buddy credit group")
-                if let kind = group["Kind"] as? String, !["plan_base", "plan_bonus", "addon", "benefit"].contains(kind) { details.append(QuotaDiscovery.notice("buddy.credit-group")) }
+                if let kind = group["Kind"] as? String, !["plan_base", "plan_bonus", "addon", "benefit", "model_exclusive"].contains(kind) { details.append(QuotaDiscovery.notice("buddy.credit-group")) }
             }
         }
         let plan = (data["SubscriptionPackageName"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (data["IsPaidUser"] as? Bool == false ? "Free" : nil)

@@ -182,4 +182,96 @@ final class ClaudeBreakdownTests: XCTestCase {
             XCTAssertFalse(value.usageDetails.contains { $0.id.hasPrefix("claude.duet.promo.") })
         }
     }
+
+    func testActiveHarborLanternMapsOneTimeCreditWithoutQuotaWindowOrSchemaWarning() throws {
+        var payload = body(rows)
+        payload["harbor_lantern"] = [
+            "utilization": 25.0,
+            "resets_at": "2026-12-01T00:00:00Z",
+            "limit_dollars": 20.0,
+            "remaining_dollars": 15.0
+        ]
+        let response = HTTPResponse(statusCode: 200, headers: [:], body: try JSONSerialization.data(withJSONObject: payload))
+        let value = try ClaudeUsageMapper.map(response: response, credentials: ClaudeOAuth(), now: now)
+
+        XCTAssertEqual(value.windows.map(\.kind), [.weekly])
+        XCTAssertFalse(value.availableMenuBarItems.contains { $0.metric != .weekly })
+        XCTAssertFalse(value.diagnosticWarnings.contains { $0.id.hasPrefix("schema.") && $0.detail.contains("harbor_lantern") })
+
+        let credit = try XCTUnwrap(value.usageDetails.first { $0.id == "claude.one_time.credits" })
+        XCTAssertEqual(credit.title, "One-time Credit")
+        let progress = try XCTUnwrap(credit.boundedProgress)
+        XCTAssertEqual(progress.label, "One-time")
+        XCTAssertEqual(progress.currencyCode, "USD")
+        XCTAssertEqual(progress.used, 5.0, accuracy: 0.001)
+        XCTAssertEqual(progress.limit, 20.0, accuracy: 0.001)
+        XCTAssertNil(progress.resetsAt)
+        XCTAssertNotNil(progress.endsAt)
+        XCTAssertEqual(progress.resetNote, "One-time credit")
+    }
+
+    func testHarborLanternZeroExhaustedAndLockedReason() throws {
+        var zeroPayload = body(rows)
+        zeroPayload["harbor_lantern"] = [
+            "limit_dollars": 20.0,
+            "used_dollars": 0.0,
+            "remaining_dollars": 20.0,
+            "resets_at": "2026-12-01T00:00:00Z"
+        ]
+        let zeroResp = HTTPResponse(statusCode: 200, headers: [:], body: try JSONSerialization.data(withJSONObject: zeroPayload))
+        let zeroSnapshot = try ClaudeUsageMapper.map(response: zeroResp, credentials: ClaudeOAuth(), now: now)
+        let zeroProgress = try XCTUnwrap(zeroSnapshot.usageDetails.first { $0.id == "claude.one_time.credits" }?.boundedProgress)
+        XCTAssertEqual(zeroProgress.used, 0.0, accuracy: 0.001)
+        XCTAssertEqual(zeroProgress.limit, 20.0, accuracy: 0.001)
+
+        var lockedPayload = body(rows)
+        lockedPayload["harbor_lantern"] = [
+            "limit_dollars": 20.0,
+            "remaining_dollars": 0.0,
+            "locked_reason": "credit_exhausted",
+            "resets_at": "2026-12-01T00:00:00Z"
+        ]
+        let lockedResp = HTTPResponse(statusCode: 200, headers: [:], body: try JSONSerialization.data(withJSONObject: lockedPayload))
+        let lockedSnapshot = try ClaudeUsageMapper.map(response: lockedResp, credentials: ClaudeOAuth(), now: now)
+        let lockedProgress = try XCTUnwrap(lockedSnapshot.usageDetails.first { $0.id == "claude.one_time.credits" }?.boundedProgress)
+        XCTAssertEqual(lockedProgress.used, 20.0, accuracy: 0.001)
+        XCTAssertEqual(lockedProgress.fraction(for: .remaining), 0)
+        XCTAssertEqual(lockedSnapshot.usageDetails.first { $0.id == "claude.one_time_credit.status" }?.value, "Credit Exhausted")
+    }
+
+    func testHarborLanternExpiredNullOrMalformedProducesNoDetails() throws {
+        for candidate: Any in [
+            NSNull(),
+            ["limit_dollars": 20.0, "remaining_dollars": 15.0, "resets_at": "2026-11-11T00:00:00Z"],
+            ["utilization": 25.0, "resets_at": "2026-12-01T00:00:00Z"]
+        ] {
+            var payload = body(rows)
+            payload["harbor_lantern"] = candidate
+            let response = HTTPResponse(statusCode: 200, headers: [:], body: try JSONSerialization.data(withJSONObject: payload))
+            let value = try ClaudeUsageMapper.map(response: response, credentials: ClaudeOAuth(), now: now)
+            XCTAssertFalse(value.usageDetails.contains { $0.id.hasPrefix("claude.one_time") })
+        }
+    }
+
+    func testHarborLanternAppearsBeforeMapleSundialInUsageDetails() throws {
+        var payload = body(rows)
+        payload["harbor_lantern"] = [
+            "limit_dollars": 20.0,
+            "remaining_dollars": 15.0,
+            "resets_at": "2026-12-01T00:00:00Z"
+        ]
+        payload["maple_sundial"] = [
+            "limit_dollars": 500.0,
+            "used_dollars": 10.0,
+            "remaining_dollars": 490.0,
+            "state": "available",
+            "started": true,
+            "ends_at": "2026-12-10T07:59:59Z"
+        ]
+        let response = HTTPResponse(statusCode: 200, headers: [:], body: try JSONSerialization.data(withJSONObject: payload))
+        let value = try ClaudeUsageMapper.map(response: response, credentials: ClaudeOAuth(), now: now)
+        let oneTimeIndex = try XCTUnwrap(value.usageDetails.firstIndex { $0.id == "claude.one_time.credits" })
+        let duetIndex = try XCTUnwrap(value.usageDetails.firstIndex { $0.id == "claude.duet.promo.credits" })
+        XCTAssertLessThan(oneTimeIndex, duetIndex)
+    }
 }

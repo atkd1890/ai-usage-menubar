@@ -177,7 +177,7 @@ struct ProviderSectionView: View {
     @ViewBuilder
     private func usageDetailsRows(_ details: [ProviderUsageDetail]) -> some View {
         ForEach(details) { detail in
-            if detail.id.hasSuffix(".credits") {
+            if detail.id.hasSuffix(".credits") || detail.boundedProgress != nil {
                 AdditionalCreditsRow(detail: detail, displayMode: displayMode)
             } else if let targetDate = detail.targetDate {
                 CountdownDetailRow(title: detail.title, targetDate: targetDate, fallback: detail.value)
@@ -677,10 +677,14 @@ private struct AdditionalCreditsRow: View {
         return parsed.count == raw.count ? parsed : []
     }
 
+    private var iconName: String {
+        detail.id == "claude.one_time.credits" ? "gift" : "plus.circle"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 7) {
-                Image(systemName: "plus.circle")
+                Image(systemName: iconName)
                     .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(.tertiary)
                     .frame(width: 14, height: 14)

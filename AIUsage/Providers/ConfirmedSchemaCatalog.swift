@@ -75,9 +75,9 @@ enum ConfirmedSchemaCatalog {
     }
 
     private static let buddy = ProviderConfirmedSchema(endpoints: [
-        "Buddy summary": EndpointConfirmedSchema(jsonKeys: ["CreditGroups", "IsPaidUser", "IsProtectedPriceUser", "Packages", "ProTrialStatus", "SubscriptionPackageCode", "SubscriptionPackageName", "TotalCredits"], requiredJSONKeys: ["Packages"]),
+        "Buddy summary": EndpointConfirmedSchema(jsonKeys: ["CreditGroups", "IsPaidUser", "IsProtectedPriceUser", "Packages", "ProTrialStatus", "SubscriptionPackageCode", "SubscriptionPackageName", "TotalCredits"], requiredJSONKeys: ["Packages"], ephemeralJSONKeys: ["ProTrialStatus"]),
         "Buddy summary package": EndpointConfirmedSchema(jsonKeys: ["CapacityUnit", "CycleFrozenCapacity", "CycleRemainCapacity", "CycleTotalCapacity", "CycleUsedCapacity", "PackageCode", "TotalCount"]),
-        "Buddy credit group": EndpointConfirmedSchema(jsonKeys: ["CapacityUnit", "CycleFrozenCapacity", "CycleRemainCapacity", "CycleTotalCapacity", "CycleUsedCapacity", "Kind", "Name", "TotalCount"], enums: ["Kind": ["plan_base", "plan_bonus", "addon", "benefit"]]),
+        "Buddy credit group": EndpointConfirmedSchema(jsonKeys: ["CapacityUnit", "CycleFrozenCapacity", "CycleRemainCapacity", "CycleTotalCapacity", "CycleUsedCapacity", "Kind", "Name", "TotalCount"], enums: ["Kind": ["plan_base", "plan_bonus", "addon", "benefit", "model_exclusive"]]),
         "Buddy package": EndpointConfirmedSchema(jsonKeys: ["AccountAttributes", "AccountId", "AppId", "AutoRenewFlag", "AutoRenewTimeSpan", "AutoRenewTimeUnit", "CapacityRemain", "CapacityRemainPrecise", "CapacitySize", "CapacitySizePrecise", "CapacityType", "CapacityUnit", "CapacityUsed", "CapacityUsedPrecise", "CreateTime", "CycleCapacityRemain", "CycleCapacityRemainPrecise", "CycleCapacitySize", "CycleCapacitySizePrecise", "CycleCapacityUsedPrecise", "CycleEndTime", "CycleStartTime", "DealName", "DeductionEndTime", "DeductionProperties", "DeductionStartTime", "ExpiredTime", "FeeType", "OriginUnit", "PackageCode", "PackageName", "PackageType", "PkgSourceType", "ProductCode", "ProductName", "Region", "RegionId", "RemainCycles", "ResourceCycleId", "ResourceId", "ResourceType", "Status", "SubProductCode", "SubProductName", "SupportAutoRenew", "SupportManualRenew", "Threshold", "TotalCycles", "Uin", "Zone", "ZoneId"])
     ])
 
@@ -119,8 +119,8 @@ enum ConfirmedSchemaCatalog {
 
     // MARK: - 1. Claude (OAuth & claude.ai Web)
     private static let claude = ProviderConfirmedSchema(endpoints: [
-        // Displayed: five_hour, seven_day, seven_day_sonnet, seven_day_*, extra_usage, spend, limits, cedar_ember, seven_day_breakdown, maple_sundial.
-        // Confirmed-ignored: experiment flags (amber_*, brass_thimble, cinder_cove, copper_kite, granite_teacup, harbor_lantern,
+        // Displayed: five_hour, seven_day, seven_day_sonnet, seven_day_*, extra_usage, spend, limits, cedar_ember, seven_day_breakdown, maple_sundial, harbor_lantern.
+        // Confirmed-ignored: experiment flags (amber_*, brass_thimble, cinder_cove, copper_kite, granite_teacup,
         //   iguana_necktie, juniper_tide, nimbus_quill, starry_waterfall, tangelo, wattle_ember),
         //   weekly_scoped_shares (allowance metadata), member_dashboard_available, indicator, pace, promo_credits, omelette_promotional,
         //   message_limit, usage_credits_settings_path, usage_scopes, meter.
@@ -142,7 +142,7 @@ enum ConfirmedSchemaCatalog {
             nullOnlyJSONKeys: [
                 "amber_cistern", "amber_cistern_offer", "amber_gauge", "amber_ladder",
                 "brass_thimble", "cinder_cove", "copper_kite", "granite_teacup",
-                "harbor_lantern", "iguana_necktie", "juniper_tide", "nimbus_quill",
+                "iguana_necktie", "juniper_tide", "nimbus_quill",
                 "starry_waterfall", "tangelo", "wattle_ember", "promo_credits",
                 "omelette_promotional", "message_limit", "usage_scopes", "pace", "indicator"
             ]
@@ -223,6 +223,15 @@ enum ConfirmedSchemaCatalog {
                 "locked_reason", "available_again_at", "daily_limit_dollars",
                 "daily_remaining_dollars", "daily_resets_at"
             ]
+        ),
+        // Displayed: limit_dollars, used_dollars, remaining_dollars, resets_at, locked_reason.
+        // Confirmed-ignored: utilization, utilization_precise.
+        "Claude harbor_lantern": EndpointConfirmedSchema(
+            jsonKeys: [
+                "utilization", "utilization_precise", "resets_at",
+                "limit_dollars", "used_dollars", "remaining_dollars", "locked_reason"
+            ],
+            ephemeralJSONKeys: ["locked_reason", "used_dollars", "utilization_precise"]
         )
     ])
 
@@ -346,17 +355,17 @@ enum ConfirmedSchemaCatalog {
         ),
         // Displayed: isUnified, usagePercent, nextResetTimestampUtc, prepaidAvailableCents, cursorPlanName, grokPlanLabel.
         // Confirmed-ignored: currentPeriodStart, billingBrand, additionalUsageLimit, hasAvailableUsage, hasNonZeroIncludedLimit,
-        //   onDemandSettings, planStanding, unifiedBillingUrl, unifiedUpsellButtons, upgradeOption, upgradeRecommendation, upgradeRecommendations, wouldRefuseSend.
+        //   onDemandSettings, oneTapTopUp, planStanding, unifiedBillingUrl, unifiedUpsellButtons, upgradeOption, upgradeRecommendation, upgradeRecommendations, wouldRefuseSend.
         "X Subscription sand": EndpointConfirmedSchema(
             jsonKeys: [
                 "isUnified", "usagePercent", "nextResetTimestampUtc", "prepaidAvailableCents",
                 "currentPeriodStart", "cursorPlanName", "grokPlanLabel", "billingBrand",
                 "additionalUsageLimit", "hasAvailableUsage", "hasNonZeroIncludedLimit",
-                "onDemandSettings", "planStanding", "unifiedBillingUrl", "unifiedUpsellButtons",
+                "onDemandSettings", "oneTapTopUp", "planStanding", "unifiedBillingUrl", "unifiedUpsellButtons",
                 "upgradeOption", "upgradeRecommendation", "upgradeRecommendations", "wouldRefuseSend"
             ],
             ephemeralJSONKeys: [
-                "upgradeOption", "upgradeRecommendation", "upgradeRecommendations", "unifiedUpsellButtons"
+                "oneTapTopUp", "upgradeOption", "upgradeRecommendation", "upgradeRecommendations", "unifiedUpsellButtons"
             ]
         )
     ])
@@ -580,7 +589,8 @@ enum ConfirmedSchemaCatalog {
                 "api_key", "balance_breakdown", "base_resp",
                 "enable_credit_first_for_high_cost", "remaining_credits",
                 "token_plan_credit_fallback_enabled", "total_credits", "used_credits"
-            ]
+            ],
+            ephemeralJSONKeys: ["api_key"]
         ),
         // Displayed: token_plan_tier, plan_name, op_credit_summary, opcredit_balance, total_remains_credit, daily_login_gift_credit_remaining, op_group_id, email, user_email.
         // Confirmed-ignored: can_upgrade, expires_at, has_token_plan, is_migrated_to_op,
@@ -791,7 +801,8 @@ enum ConfirmedSchemaCatalog {
                 "bucketId", "displayName", "window",
                 "resetTime", "description", "remainingFraction", "disabled"
             ],
-            requiredJSONKeys: ["bucketId"]
+            requiredJSONKeys: ["bucketId"],
+            ephemeralJSONKeys: ["description"]
         )
     ])
 }

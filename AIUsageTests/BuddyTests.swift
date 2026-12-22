@@ -229,4 +229,42 @@ extension BuddyTests {
         XCTAssertEqual(addonExpiries.count, 2)
         XCTAssertLessThan(addonExpiries[0], addonExpiries[1])
     }
+
+    func testModelExclusiveCreditGroupIsAcceptedWithoutWarningAndUnknownGroupWarns() throws {
+        let knownPayload: [String: Any] = [
+            "code": 0,
+            "data": [
+                "SubscriptionPackageName": "Free",
+                "IsPaidUser": false,
+                "Packages": [
+                    ["PackageCode": base, "CycleTotalCapacity": 100, "CycleRemainCapacity": 100, "CycleUsedCapacity": 0]
+                ],
+                "CreditGroups": [
+                    ["Kind": "plan_base", "Name": "Plan Base Credits", "CycleTotalCapacity": "100", "CycleRemainCapacity": "100", "CycleUsedCapacity": "0", "CycleFrozenCapacity": "0", "CapacityUnit": "credits", "TotalCount": 1],
+                    ["Kind": "model_exclusive", "Name": "Model Exclusive Credits", "CycleTotalCapacity": "0", "CycleRemainCapacity": "0", "CycleUsedCapacity": "0", "CycleFrozenCapacity": "0", "CapacityUnit": "credits", "TotalCount": 0]
+                ]
+            ]
+        ]
+        let knownResp = HTTPResponse(statusCode: 200, headers: [:], body: try JSONSerialization.data(withJSONObject: knownPayload))
+        let cleanSnapshot = try BuddyProvider.map(summary: knownResp, packages: [:], source: "CodeBuddy desktop", accountID: "fake-id")
+        XCTAssertTrue(cleanSnapshot.diagnosticWarnings.isEmpty)
+        XCTAssertFalse(cleanSnapshot.usageDetails.contains { $0.id == "compatibility.buddy.credit-group" })
+
+        let unknownPayload: [String: Any] = [
+            "code": 0,
+            "data": [
+                "SubscriptionPackageName": "Free",
+                "IsPaidUser": false,
+                "Packages": [
+                    ["PackageCode": base, "CycleTotalCapacity": 100, "CycleRemainCapacity": 100, "CycleUsedCapacity": 0]
+                ],
+                "CreditGroups": [
+                    ["Kind": "unknown_future_group", "Name": "Future Credits"]
+                ]
+            ]
+        ]
+        let unknownResp = HTTPResponse(statusCode: 200, headers: [:], body: try JSONSerialization.data(withJSONObject: unknownPayload))
+        let warnedSnapshot = try BuddyProvider.map(summary: unknownResp, packages: [:], source: "CodeBuddy desktop", accountID: "fake-id")
+        XCTAssertTrue(warnedSnapshot.usageDetails.contains { $0.id == "compatibility.buddy.credit-group" })
+    }
 }
