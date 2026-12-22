@@ -1,94 +1,34 @@
-# AGENTS.md
+## Project
+Native macOS 26+ menu bar app (Swift 6 / Xcode 27+) tracking AI subscription quotas, credit balances, alerts and local token analytics by reusing existing desktop/CLI/browser logins.
+Independent fork of `burakgon/ai-usage-menubar` (v0.4.0); work only on `develop` (`upstream` is reference-only). Product behavior, provider contracts and known gaps belong in [SPECS.md](SPECS.md).
 
-Read this file on every coding task. Keep universal working rules here; product behavior, provider contracts and implementation gaps belong in [SPECS.md](SPECS.md). Read only the relevant specs before editing.
-
-## Project and workflow
-
-- Native macOS 26+ menu bar app, Swift 6 / Xcode 27+, reusing existing logins.
-- Independent project, originally forked from `burakgon/ai-usage-menubar` at v0.4.0. Work on `develop` (the only branch). The `upstream` remote is reference-only.
-- Preserve existing user changes, staged changes and persisted user data. Never discard, overwrite, commit or push them without explicit instruction.
-- Never automatically commit/push. When requested, use one logical change per commit, an imperative summary and a body describing user-visible behavior.
-- Stay within the requested scope; document discovered gaps rather than fixing unrelated runtime behavior as part of a documentation change.
-- For major changes or milestones, use a temporary `PLAN.md` at the repo root (do not add it to `.gitignore`, so `git status` reminds you to remove it before committing): draft `PLAN.md` (scope and non-goals, design/contract, acceptance criteria and verification commands, review points) -> user approval -> implement and run tests -> independent Codex review against `AGENTS.md`, relevant `SPECS.md` sections, `PLAN.md` and the diff -> fix findings and verify -> delete `PLAN.md` and update `SPECS.md`, `AGENTS.md` and `README.md` before committing when requested.
-- Independent review means verifying code and runtime behavior directly rather than repeating a changelog; report concrete bugs, impact and locations without expanding into unrelated refactors.
-
-## Read the relevant specs
-
-| Change | Required sections in SPECS.md |
-| --- | --- |
-| Provider/auth/API | [2. Common contract](SPECS.md#2-data-presentation-and-login-contract), [3. Provider](SPECS.md#3-provider-contracts), [6. Compatibility](SPECS.md#6-compatibility) |
-| Panel/Settings/menu bar | [1. Product](SPECS.md#1-product-behavior), [2. Presentation](SPECS.md#2-data-presentation-and-login-contract) |
-| Tokens/Dashboard/history/storage | [4. Analytics and persistence](SPECS.md#4-analytics-and-persistence) |
-| Notifications | [5. Alerts](SPECS.md#5-alerts) |
-| Any behavior change | Check [7. Known gaps](SPECS.md#7-known-implementation-gaps) for relevant mismatches |
-
-## Repository map
-
-| Path | Contents |
-| --- | --- |
-| `AIUsage/AIUsageApp.swift`, `AppServices.swift` | App lifecycle, termination behavior and service wiring |
-| `AIUsage/MenuBar/MenuBarController.swift` | `NSStatusItem` (`autosaveName`), non-activating `UsagePanel`, Settings/Dashboard windows, `AppSurfaceLayout` |
-| `AIUsage/Models/ProviderModels.swift` | `ProviderID` (`enabledCases`, `region`, `installationIndicators`, `defaultMenuBarMetric`), `QuotaKind`, `QuotaWindow`, `ProviderSnapshot`, `ProviderFailure` |
-| `AIUsage/Providers/<Name>/` | Per-provider adapters (`Adobe`, `Antigravity`, `Buddy`, `Claude`, `Codex`, `Copilot`, `Cursor`, `Dola`, `Gemini`, `MiniMax`, `Muse`, `Qoder`, `Qwen`, `ZAI`) |
-| `AIUsage/Providers/WebUsageProvider.swift`, `ConsumerQuotaProvider.swift` | Browser/desktop cookie adapters (`Claude`, `Codex`, `Cursor`, `Manus`, `Kimi`) and `CredentialSelectingProvider` |
-| `AIUsage/Providers/ConfirmedSchemaCatalog.swift`, `ResponseSchemaWatch.swift`, `ConfirmedSchemaStore.swift`, `QuotaDiscovery.swift` | API drift baselines, deprecation checks and unknown-bucket discovery |
-| `AIUsage/Infrastructure/` | `SecurityKeychainAccessor`, `WebSessionStore`, `ReadOnlySessionSQLiteReader`, `ScopedLocalStorageReader`, `ChromiumSafeStorageCodec`, `BrowserDatabaseAccess`, `GeminiReadOnlyHTTPClient`, `AccountIdentity` |
-| `AIUsage/Store/` | `UsageStore`, `AppPreferences`, `UsageHistory`, `TokenAnalytics`, `DashboardProjection`, `DashboardPlanPrice`, `UsageAlerts` |
-| `AIUsage/Views/` | `ProviderSectionView`, `SettingsView`, `DashboardView`, `UsageDashboardView`, `MenuBarLabelView`, `ProviderIcon`, `UsagePalette` |
-| `AIUsageTests/` | Isolated XCTest suite using fake fixtures and `com.atkd1890.aiusage.test-host` |
-| `scripts/install.sh` | Local Release build, `/Applications` install and launch |
-
-## Privacy and credential safety
-
-- Read credentials only from the explicitly selected source/account. No silent cross-source fallback; combined modes must be explicit and documented.
-- Never log or expose tokens, cookies, emails or raw private payloads in errors, diagnostics, fixtures, reports or commits. Use fake test credentials.
-- Use first-party HTTPS hosts only, explicit allowlists, no redirects, shared cookie jar or cache (`GeminiReadOnlyHTTPClient(allowedHosts:)`). Cookie import must use exact allowlisted domains/names, never read all cookies.
-- Read macOS Keychain items only through `SecurityKeychainAccessor` (`/usr/bin/security`); never call `SecItemCopyMatching` directly from the app binary, because local/ad-hoc builds lack stable code-signing ACL persistence and re-prompt for the user's password on every launch/rebuild.
-- Source app SQLite/LevelDB/auth storage is read-only. Only established Codex token-rotation writeback may update its originating auth source. Other provider rotations belong in this app's source-bound session store.
-- Report macOS permission denial as storage failure. Use the normal user-granted permission/security-scoped bookmark path; never copy blocked databases, use immutable mode/helpers or bypass Keychain, signing, CAPTCHA or anti-bot gates.
-- Never call generation/chat, purchase or reset-redemption endpoints. Auth refresh must preserve the source app/browser login, serialize rotating refresh-token calls single-flight inside an unstructured cancellation-safe task that persists rotations before returning, clear persisted sessions only on explicit authentication rejection (never on transient or rate-limit responses), proactively refresh or renew tokens before expiry, and use bounded retries.
-- Parse/store/export only usage metadata from logs, never conversation content.
-
-## Data and compatibility
-
-- Use the shared card hierarchy: plan badge, compact quota summary, expandable secondary data. “Maximum meaningful data” is not a raw field dump; omit inapplicable/default metadata and redundant states. Verify the rendered collapsed and expanded card, not just mapper assertions.
-- Show all meaningful valid response values, including free/no-plan data and numeric zero. Missing/null/unsupported is not zero; never invent percentages, capacity, plan names, prices, currencies, unlimited state or reset semantics.
-- Keep pool, product, cadence, account and unit boundaries explicit; do not sum overlapping allowances or confuse consumed shares with remaining quota.
-- Separate allowance tiers strictly: recurring plan quotas with real capacity or verified per-plan monthly allotments use `QuotaWindow`; fixed-total add-on/gift packs and monetary spend caps use `BoundedCreditProgress` or `BillingUsage.boundedSpend` (never `QuotaWindow`, so they do not pollute history, limit hits, alerts or the Menu Bar picker); unbounded top-up wallets and bonus balances stay plain numeric text with no percentage or bar.
-- Keep stable IDs, raw values and persisted keys. Use deliberate versioned migrations; preserve user opt-outs, metric selections, order and login source.
-- Scope credentials, caches, history and alerts to their owning source/account. Source changes must not inherit another login's snapshot or Connected badge.
-- Update the relevant SPECS.md contract with intentional behavior changes; do not treat a documented legacy gap as the desired behavior. Keep schema baselines/tests aligned with supported parser changes.
-- Investigate all relevant login methods; expose implemented methods supported by established contracts and distinguish live from fixture-only validation.
-
-## Performance and lifecycle
-
-- Poll only through `UsageStore` at the user interval. Opening/expanding views must not add provider fetches; hidden UI must not tick countdowns or relayout.
-- Keep idle CPU near zero. Avoid SwiftUI `ViewThatFits` or sizing feedback loops, repeated identity lookups, unchanged status-image assignments or `button.image = nil` flicker before image updates, and synchronous heavy UI work. Cache log imports/aggregates and reject obsolete async results.
-- Keep a stable `NSStatusItem.autosaveName` (`MenuBarController.statusItemAutosaveName`) and never call `NSStatusBar.removeStatusItem` during app termination (`stop(removeStatusItem: false)`), so Hidden Bar and macOS menu bar managers preserve the icon's placement across quits and reinstalls.
-
-## Documentation
-
-- `README.md`: user introduction, supported features and build/use instructions.
-- `AGENTS.md`: universal working rules and routing to relevant specs.
-- `SPECS.md`: product behavior, provider contracts and known implementation gaps.
-- Maintain these in place; do not add journals, dated update sections, probe logs or duplicate specs under `docs/`. Keep implementation trivia in code.
-- Keep each prose paragraph/list item on one source line; do not manually wrap at a column width. Preserve intentional breaks in code blocks and tables.
-- Preserve `LICENSE`, `NOTICE` and all required copyright/attribution blocks.
-
-## Build, install and verification
-
+## Commands
 ```bash
-xcodebuild test -project AIUsage.xcodeproj -scheme AIUsage \
-  -destination 'platform=macOS' -derivedDataPath DerivedData-Test
-
-# Build Release, install to /Applications and launch after each completed app code fix.
+# Full macOS test suite
+xcodebuild test -project AIUsage.xcodeproj -scheme AIUsage -destination 'platform=macOS' -derivedDataPath DerivedData-Test
+# Debug build
+xcodebuild build -project AIUsage.xcodeproj -scheme AIUsage -configuration Debug -destination 'platform=macOS' -derivedDataPath DerivedData-Dev
+# Release build, install to /Applications and launch (AI_USAGE_SKIP_OPEN=1 skips launch)
 ./scripts/install.sh
 ```
 
-- Add/run tests appropriate to changed behavior; use fake fixtures, isolated temporary storage and test UserDefaults, never the real app suite/data.
-- Run the full suite before any Swift-changing commit. UI/performance fixes also need relevant lifecycle/idle verification; a build alone is insufficient.
-- Always rebuild, install and relaunch `/Applications/AI Usage.app` via `./scripts/install.sh` (and verify the running executable path) after completing each app code fix or feature change once tests pass; documentation-only edits do not need a rebuild.
-- Report what changed, validation performed and remaining gaps. Clearly separate static inspection, fixture tests, build success and live API/UI verification.
-- Install and launch local builds only from `/Applications/AI Usage.app` (fallback `~/Applications` only when `/Applications` is not writable), and do not leave duplicate copies in `~/Applications/AI Usage.app`. Register the installed bundle with `lsregister -f` and unregister temporary build outputs (`DerivedData-*`) so menu bar managers (e.g. Hidden Bar) recognize it as the active system app. `scripts/install.sh` signs the installed bundle with `AI_USAGE_SIGN_IDENTITY`, `AI Usage Local Signing`, or `Apple Development` when present in Keychain so macOS TCC permissions survive rebuilds. Verify the running executable path after restart.
-- Never commit `DerivedData-*`, `dist/`, credentials or local usage databases.
-- Upstream Sparkle OTA updates and `Info.plist` feed/key configuration are disabled (`UpdateController.checkForUpdates()` is a no-op placeholder until replaced by a custom updater); when porting or cherry-picking from upstream `main`, bump `UpdateController.syncedUpstreamCommit` (in `AIUsage/Services/UpdateController.swift`) along with `UpdateConfigurationTests` and `SPECS.md` so the passive daily `Upstream <short-sha>` footer notice hides until a newer upstream commit lands; do not publish fork releases unless explicitly requested.
+## Working rules
+- Think before coding: state your assumptions. If the request has more than one reading, list them; don't pick one silently. If unsure, ask. If a simpler approach exists, say so.
+- Simplicity first: do only what was asked. No extra configurability, abstractions, or handling for cases that can't happen.
+- Surgical changes: every changed line traces back to the request or a bug. Don't touch adjacent code.
+- Goal-driven: turn the task into checkable criteria and loop until they pass.
+- Evidence before "done": show the command you ran and its result.
+- On errors: find the root cause before fixing.
+- Don't rely on personal machine config.
+
+## Gotchas
+- Read relevant [SPECS.md](SPECS.md) sections before editing: provider/auth/API (`#2`, `#3`, `#6`), panel/Settings/menu bar (`#1`, `#2`), tokens/Dashboard/history/storage (`#4`), notifications (`#5`), and check `#7` (known gaps) for any behavior change. Update `SPECS.md` and schema baselines/tests with intentional changes; do not treat documented legacy gaps as desired behavior.
+- Repository map: lifecycle `AIUsage/AIUsageApp.swift`, `AppServices.swift`; menu bar/windows `AIUsage/MenuBar/MenuBarController.swift`; models `AIUsage/Models/ProviderModels.swift`; adapters `AIUsage/Providers/<Name>/`, `WebUsageProvider.swift`, `ConsumerQuotaProvider.swift`; API drift `ConfirmedSchemaCatalog.swift`, `ResponseSchemaWatch.swift`, `ConfirmedSchemaStore.swift`, `QuotaDiscovery.swift`; infra `AIUsage/Infrastructure/`; state/analytics `AIUsage/Store/`; views `AIUsage/Views/`; tests `AIUsageTests/` (`com.atkd1890.aiusage.test-host`); installer `scripts/install.sh`.
+- Credentials & privacy: read only from the explicitly selected source/account (no silent cross-source fallback; combined modes must be explicit and documented); never log/expose tokens, cookies, emails or raw private payloads in errors, diagnostics, fixtures, reports or commits; use first-party HTTPS hosts only with explicit allowlists and no redirects/shared cookie jar/cache (`GeminiReadOnlyHTTPClient(allowedHosts:)`); import only exact allowlisted cookie domains/names; parse/store/export only usage metadata from logs, never conversation content.
+- macOS Keychain & storage: read Keychain only via `SecurityKeychainAccessor` (`/usr/bin/security`), never call `SecItemCopyMatching` directly (ad-hoc local builds lack stable code-signing ACLs and re-prompt on every rebuild); source SQLite/LevelDB/auth storage is read-only (only established Codex token-rotation writeback may update its originating auth source); report macOS permission denial as storage failure and use normal user-granted permissions/security-scoped bookmarks — never copy blocked databases, use immutable helpers or bypass Keychain, signing, CAPTCHA or anti-bot gates.
+- Network & auth refresh: never call generation/chat, purchase or reset-redemption endpoints; serialize rotating refresh-token calls single-flight inside an unstructured cancellation-safe task persisting rotations before returning, clear persisted sessions only on explicit authentication rejection (never on transient or rate-limit responses), and refresh proactively with bounded retries.
+- Data & UI contract: use the shared card hierarchy (plan badge, compact quota summary, expandable secondary data), omit inapplicable/default metadata and verify rendered collapsed and expanded cards; show free/no-plan data and numeric zero (missing/null/unsupported is not zero; never invent percentages, capacity, plan names, prices, currencies, unlimited state or reset semantics); keep pool, product, cadence, account and unit boundaries explicit without summing overlapping allowances; separate allowance tiers strictly — recurring plan quotas use `QuotaWindow`, fixed-total add-on/gift packs and monetary spend caps use `BoundedCreditProgress` or `BillingUsage.boundedSpend` (never `QuotaWindow`), and unbounded top-up wallets/bonuses stay plain numeric text; keep stable IDs/keys with deliberate versioned migrations and scope credentials, caches, history and alerts to the owning source/account.
+- Performance & menu bar lifecycle: poll only through `UsageStore` at the user interval (opening/expanding views must not fetch; hidden UI must not tick countdowns or relayout); keep idle CPU near zero (avoid `ViewThatFits`/sizing feedback loops, repeated identity lookups, unchanged status-image assignments or `button.image = nil` flicker, and sync heavy UI work; cache log imports and reject obsolete async results); keep stable `NSStatusItem.autosaveName` (`MenuBarController.statusItemAutosaveName`) and never call `NSStatusBar.removeStatusItem` during termination (`stop(removeStatusItem: false)`).
+- Build, install & tests: tests must use fake fixtures, isolated temp storage and `com.atkd1890.aiusage.test-host` (never real app data); run the full suite before Swift-changing commits and verify lifecycle/idle behavior for UI/perf fixes; after completed app code fixes (not doc-only), rebuild, install and relaunch `/Applications/AI Usage.app` via `./scripts/install.sh` (fallback `~/Applications` only if `/Applications` is unwritable, no duplicate in `~/Applications`, handles signing with ad-hoc fallback and LaunchServices registration, verify running executable path); never commit `DerivedData-*`, `dist/`, credentials or local usage databases.
+- Major milestones (schema/contract or multi-layer changes): use a single temporary `PLAN.md` at repo root (not in `.gitignore`) with scope/non-goals, design/contract, verification commands and review points for approval and independent agent review alongside `git diff`; delete `PLAN.md` and sync `SPECS.md`/`AGENTS.md`/`README.md` before committing.
+- Docs, git & upstream: maintain `README.md`, `AGENTS.md`, `SPECS.md` in place (no dated journals, probe logs or duplicate specs under `docs/`); keep each prose paragraph/list item on one source line; preserve `LICENSE`, `NOTICE` and attribution blocks; preserve existing user/staged changes and never auto-commit/push (when requested: one logical change per commit, imperative summary + user-visible body); Sparkle OTA is disabled (`UpdateController.checkForUpdates()` is a no-op) — when porting upstream `main`, bump `UpdateController.syncedUpstreamCommit` (`AIUsage/Services/UpdateController.swift`) + `UpdateConfigurationTests` + `SPECS.md`, and do not publish fork releases unless explicitly requested.
